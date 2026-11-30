@@ -385,14 +385,9 @@ The following are outside the MVP unless this document is updated:
 
 The following items must be resolved before finalizing the production schema and policies:
 
-- [x] Supported gender values and matching rules
 - [ ] Display-name format
-- [x] Exact church-name visibility
-- [x] Whether church or pastor verification is optional or required
-- [x] Whether government identity documents will be collected
 - [ ] Identity-verification method or provider
 - [ ] Verification-document retention and deletion rules
-- [x] Final onboarding position of payment
 - [ ] International pricing and supported currencies
 - [ ] Refund policy for fraud, misconduct and chargebacks
 - [ ] Consent withdrawal after contact details have been viewed
