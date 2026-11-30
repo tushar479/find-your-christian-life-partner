@@ -41,17 +41,11 @@ It prevents developers and AI coding tools from inventing requirements during im
 | Self-registration | Proposed | Only the individual seeking marriage should create and control the MVP profile. |
 | Parent-managed profiles | Deferred | Do not support during the MVP. Reassess after launch. |
 | Account per person | Proposed | One active account per person and verified mobile number. |
-
-## Open Decision: Gender and Matching Rules
-
-Before database implementation, approve:
-
-- Supported gender values
-- Which profiles may discover or express interest in one another
-- Whether matching rules are fixed by the service or selected by the member
-- How these rules will be presented clearly during registration
-
-No developer or AI tool should infer these rules.
+| Gender | Approved | Supported values are Male and Female. Gender is required. |
+| Gender matching | Approved | Male members may discover and send interests to Female members. Female members may discover and send interests to Male members. |
+| Looking-for gender | Approved | Do not create a separate looking_for_gender field. Matching eligibility is derived from gender. |
+| Gender changes | Approved | After profile approval, gender cannot be changed directly by the member. A correction requires admin review. |
+| Matching enforcement | Approved | Matching eligibility must eventually be enforced server-side, not just through frontend filtering. |
 
 ---
 
@@ -59,7 +53,7 @@ No developer or AI tool should infer these rules.
 
 | Decision | Status | MVP Direction |
 |---|---|---|
-| Public member directory | Approved | Do not expose individual matrimonial profiles to unauthenticated visitors. |
+| Public member directory | Approved | Individual matrimonial profiles must not be publicly viewable or indexed by search engines. |
 | Profile browsing eligibility | Approved | Only eligible, signed-in members may browse approved profiles. |
 | Display name | Proposed | Show the member's first name or approved display first name. |
 | Legal name | Approved | Keep private and use only for verification and administration. |
@@ -85,38 +79,40 @@ No developer or AI tool should infer these rules.
 | Personal testimony | Approved | Required and visible to approved members after moderation. |
 | Faith expectations for partner | Approved | Required in partner preferences. |
 | Church attendance status | Approved | Required. |
-| Church city and country | Proposed | Visible to approved members. |
-| Exact church name before matching | Open | Choose between approved-member visibility and matched-member-only visibility. |
+| Church city, state/province and country | Approved | General church location may be visible to approved members. |
+| Exact church name before matching | Approved | Keep the exact church name private before matching and do not make it searchable. |
+| Exact church name after matching | Approved | After a match, a member may explicitly choose whether to share the exact church name. |
 | Ministry involvement | Approved | Optional and visible to approved members. |
 | Pastor contact in main profile | Approved | Do not collect in the normal profile form. |
-| Church/pastor verification | Proposed | Optional for the MVP, with the ability to introduce stronger verification later. |
+| Church/pastor verification | Approved | Optional for the initial MVP and consent-based. |
+| Pastor and church verification details | Approved | Pastor name, phone, email, reference details and verification notes are never member-visible and are admin-only. |
 
-## Recommended Church-Name Decision
+## Church-Name Visibility
 
-**Proposed:** Display the church city, country, and denomination to approved members. Keep the exact church name private until mutual acceptance or explicit member consent.
-
-Reason: the exact church name can reveal a person's regular physical location and should receive stronger privacy protection.
+The denomination and baptism status are visible to approved members and searchable. General church location, such as city, state/province and country, may be visible. The exact church name remains private before matching and is not searchable. After a match, exact church-name sharing requires an explicit member choice.
 
 ---
 
 # 5. Registration and Onboarding Order
 
-## Proposed MVP Flow
+## Approved MVP Flow
 
 ```text
 Create Account
       ↓
 Verify Email
       ↓
-Verify Mobile Number
+Verify Mobile
       ↓
-Complete Matrimonial Profile
+Complete Profile
       ↓
-Complete Christian Faith Profile
+Complete Faith Profile
       ↓
 Complete Partner Preferences
       ↓
 Upload Photos
+      ↓
+Preview Completed Profile
       ↓
 Pay Registration Fee
       ↓
@@ -132,8 +128,9 @@ Approved Profile Becomes Searchable
 | Progressive registration | Approved | Use a multi-step form with Save and Continue Later. |
 | Email verification | Approved | Required. |
 | Mobile verification | Approved | Required. |
-| Payment before profile completion | Proposed rejected | Do not charge before the applicant understands and completes the profile requirements. |
-| Payment before admin review | Proposed | Collect payment after profile completion and before final submission. |
+| Payment before profile completion | Approved | Do not charge before the applicant completes the profile requirements. |
+| Profile preview before payment | Approved | The applicant must be able to preview the completed profile before payment. |
+| Payment before admin review | Approved | Collect payment after profile completion but before final administrative review. |
 | Payment guarantees approval | Approved | No. Payment does not guarantee approval or verification. |
 | Search before approval | Approved | Not allowed. |
 | Profile re-review after major edits | Proposed | Material changes to identity, faith, photos, or marital status should return to review. |
@@ -149,22 +146,23 @@ Approved Profile Becomes Searchable
 | Photo review | Approved | Mandatory before photos become visible. |
 | Manual profile review | Approved | Mandatory before the profile becomes searchable. |
 | Payment as verification | Approved | Payment is not proof of identity or authenticity. |
-| Government ID collection | Open | Do not implement until necessity, security, access, retention, and deletion are approved. |
-| Identity verification provider | Open | Evaluate provider-based verification before storing documents directly. |
-| Church verification | Proposed | Optional trust indicator for the MVP. |
-| Pastor reference | Proposed | Optional, consent-based, and handled separately from profile creation. |
-| Verification badge wording | Proposed | Show specific verified attributes, not one vague fully verified badge. |
+| Government ID collection | Approved | Government-issued ID is not mandatory for the initial MVP. Do not build government-ID document upload yet. |
+| Identity verification provider | Open | Identity verification may later use a reputable third-party verification provider rather than permanently storing government-ID documents ourselves. |
+| Enhanced identity verification | Approved | May be requested for suspected impersonation, duplicate-account fraud, conflicting information or another legitimate verification concern. |
+| Church verification | Approved | Optional for the MVP and consent-based. |
+| Pastor reference | Approved | Optional, consent-based, and handled separately from profile creation. |
+| Verification badge wording | Approved | Show specific verified attributes, not one vague fully verified badge. |
 
-## Proposed Verification Indicators
+## Approved Verification Indicators
 
-- Email verified
-- Mobile verified
-- Photo reviewed
-- Profile reviewed
-- Identity verified, only if implemented
-- Church reference verified, only if completed
+- Email Verified
+- Mobile Verified
+- Photos Reviewed
+- Profile Reviewed
+- Identity Verified, only when actually completed
+- Church Reference Verified, only when actually completed
 
-Do not imply that profile review guarantees character, compatibility, or safety.
+Do not use a vague claim such as "100% Verified Person." Profile review does not guarantee character, compatibility, or safety.
 
 ---
 
@@ -201,6 +199,7 @@ Do not imply that profile review guarantees character, compatibility, or safety.
 | Decision | Status | MVP Direction |
 |---|---|---|
 | Search visibility | Approved | Return only active and approved profiles. |
+| Gender and matching eligibility | Approved | Apply the approved Male/Female matching rules on the server for discovery and interest sending. |
 | Blocked users | Approved | Exclude blocked relationships from both members' discovery results. |
 | Private fields | Approved | Never return private contact or verification fields in search responses. |
 | Caste/community filters | Approved | Do not include in the MVP. |
@@ -215,6 +214,7 @@ Do not imply that profile review guarantees character, compatibility, or safety.
 | Decision | Status | MVP Direction |
 |---|---|---|
 | Interest eligibility | Approved | Only active, approved members may send interests. |
+| Gender interest eligibility | Approved | Male members may send interests only to Female members, and Female members may send interests only to Male members. |
 | Duplicate pending interests | Approved | Not allowed. |
 | Introductory message | Proposed | Permit one short, moderated message with the interest. |
 | Interest statuses | Approved | Pending, Accepted, Declined, and Withdrawn. |
@@ -231,14 +231,16 @@ Do not imply that profile review guarantees character, compatibility, or safety.
 |---|---|---|
 | Messaging eligibility | Approved | Messaging is available only to members in an active match. |
 | Messaging location | Approved | Use in-app messaging before sharing direct contact details. |
-| Phone automatically visible after match | Proposed rejected | Do not automatically reveal phone numbers when an interest is accepted. |
-| Contact-sharing rule | Proposed | Each matched member must separately consent before that member's phone number becomes visible. |
-| Mutual consent | Proposed | Unlock both phone numbers only after both members choose Share Contact Details. |
+| Phone visibility during registration and browsing | Approved | Phone numbers remain private during registration, profile browsing, interests and initial matching. |
+| Phone automatically visible after match | Approved | Do not automatically reveal phone numbers when an interest is accepted. Accepting an interest creates a match only. |
+| Contact-sharing rule | Approved | Each matched member has a separate Share My Contact action and must separately consent before that member's phone number becomes visible. |
+| Mutual consent | Approved | Unlock both phone numbers only after both matched members explicitly consent. |
+| Contact-sharing consent record | Approved | Record timestamps for each member's consent and for contact unlocking. |
 | Consent withdrawal | Open | Decide what happens after contact details have already been viewed. |
 | Blocking effect | Approved | Blocking immediately stops new messages, interests, profile access, and application-level contact access. |
 | Video calling | Deferred | Not part of the MVP. |
 
-## Recommended Contact-Sharing Rule
+## Approved Contact-Sharing Rule
 
 ```text
 Active Match
@@ -252,7 +254,7 @@ Member B selects Share My Contact
 Both phone numbers become visible to the matched pair
 ```
 
-The interface must clearly explain that the platform cannot retract information already viewed, copied, or saved by another person.
+Before consent, the interface must explain that the platform cannot retrieve a phone number from another person after that person has viewed or saved it. The interface must also clearly explain that the platform cannot retract information already viewed, copied, or saved by another person.
 
 ---
 
@@ -273,15 +275,19 @@ The interface must clearly explain that the platform cannot retract information 
 
 | Decision | Status | MVP Direction |
 |---|---|---|
-| India reference price | Proposed | INR 1,000 registration fee. |
-| International price | Open | Define local prices or currency conversion rules before launch. |
+| India reference price | Approved | INR 1,000 is the proposed India launch registration price and is not a hardcoded global price. |
+| International price | Open | The application must support amount and currency separately for international pricing. Define local prices or currency conversion rules before launch. |
 | Payment processor | Proposed | Start with a Canadian payment setup; evaluate Stripe for global cards and an India-specific option if local payment conversion requires it. |
 | Settlement location | Approved | Canada. |
 | Pricing model | Proposed | One-time registration payment for the MVP. |
 | Subscription | Deferred | Do not implement recurring plans initially. |
-| Refund policy | Open | Must be written before accepting payments. |
-| Rejected profile refund | Open | Decide whether rejected applicants receive full, partial, or no refund based on review work and applicable law. |
-| Chargebacks and disputes | Open | Define administrative handling before launch. |
+| Abandoned registration charge | Approved | No charge if registration is abandoned before payment. |
+| Accidental or technical charge | Approved | Refund or otherwise correct an accidental duplicate charge or payment caused by a technical failure. |
+| Rejected profile refund | Approved | A good-faith applicant rejected because the service determines the applicant is not eligible should normally receive a full registration-fee refund. |
+| Approved member refund | Approved | An approved member who simply changes their mind normally does not receive a refund, subject to final Terms and applicable law. |
+| Misconduct and disputes | Open | Fraud, impersonation, intentional material misrepresentation, chargebacks and other misconduct require a separate final policy before production launch. |
+| Final refund terms | Approved | Final consumer-facing refund terms must be legally reviewed before accepting production payments. |
+| Payment credentials | Approved | Card and banking credentials must never be stored by the application. |
 | Taxes | Open | Obtain Canadian accounting advice before production payments. |
 
 ## Required Payment Statement
@@ -315,6 +321,7 @@ Before payment, tell the applicant:
 | Decision | Status | MVP Direction |
 |---|---|---|
 | Public profile data | Approved | Store separately from private contact information. |
+| Public web visibility | Approved | Visitors may access landing pages, how-it-works, safety and verification information, pricing, registration and login. Individual matrimonial profiles must not be publicly viewable or indexed. |
 | Private contacts | Approved | Use a dedicated `private_contacts` table. |
 | Verification data | Approved | Keep separate from member-facing profile data. |
 | Payment credentials | Approved | Never store card or banking credentials in the application database. |
@@ -378,17 +385,17 @@ The following are outside the MVP unless this document is updated:
 
 The following items must be resolved before finalizing the production schema and policies:
 
-- [ ] Supported gender values and matching rules
+- [x] Supported gender values and matching rules
 - [ ] Display-name format
-- [ ] Exact church-name visibility
-- [ ] Whether church or pastor verification is optional or required
-- [ ] Whether government identity documents will be collected
+- [x] Exact church-name visibility
+- [x] Whether church or pastor verification is optional or required
+- [x] Whether government identity documents will be collected
 - [ ] Identity-verification method or provider
 - [ ] Verification-document retention and deletion rules
-- [ ] Final onboarding position of payment
+- [x] Final onboarding position of payment
 - [ ] International pricing and supported currencies
-- [ ] Refund policy, including rejected profiles
-- [ ] Exact contact-sharing and consent-withdrawal rules
+- [ ] Refund policy for fraud, misconduct and chargebacks
+- [ ] Consent withdrawal after contact details have been viewed
 - [ ] Operational launch countries
 - [ ] Initial interface and moderation languages
 - [ ] Repeat-interest rule after a decline
