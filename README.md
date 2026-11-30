@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Find Your Christian Life Partner
 
-## Getting Started
+A Christian matrimonial web application designed to help Indian Christians and people of Indian origin around the world find a suitable, God-fearing Christian life partner.
 
-First, run the development server:
+The platform aims to provide a trusted alternative to general matrimonial websites by focusing on Christian faith, church background, profile authenticity, privacy, and serious marriage intentions.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Current Status
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The project is currently in the initial development stage.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Implemented
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Next.js application created
+- TypeScript configured
+- Tailwind CSS configured
+- ESLint configured
+- Local development environment working
+- Git version control configured
+- Private GitHub repository connected
+- GitHub Copilot available for AI-assisted development
 
-## Learn More
+No user-facing matrimonial functionality has been implemented yet.
 
-To learn more about Next.js, take a look at the following resources:
+## Planned MVP Features
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### User Registration
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Members will be able to:
 
-## Deploy on Vercel
+- Create an account
+- Verify their email and phone number
+- Pay a registration fee
+- Create and maintain their matrimonial profile
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Matrimonial Profile
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Profiles are expected to include:
+
+- Basic personal information
+- Date of birth / age
+- Country, state/province and city
+- Education
+- Profession
+- Marital status
+- Languages
+- Profile photographs
+- Family background
+- Partner preferences
+
+### Christian Faith Profile
+
+Christian-specific information may include:
+
+- Church name
+- Church location
+- Denomination
+- Baptism status
+- Christian testimony / faith journey
+- Ministry involvement
+- Pastor or church reference
+
+### Profile Verification
+
+The platform is intended to prioritize authentic profiles.
+
+Planned verification may include:
+
+- Email verification
+- Phone verification
+- Manual profile review
+- Identity verification
+- Church / pastor reference
+- Administrative approval
+
+Payment alone will not be considered proof that a profile is authentic.
+
+### Search and Discovery
+
+Approved members will be able to search for potential matches using appropriate filters such as:
+
+- Age
+- Country
+- State / province
+- City
+- Denomination
+- Education
+- Profession
+- Marital status
+- Other partner preferences
+
+### Interest and Matching
+
+Planned process:
+
+1. Member finds a suitable profile.
+2. Member sends an interest request.
+3. Recipient accepts or declines.
+4. Mutual acceptance creates a match.
+5. Matched members can communicate.
+6. Contact information can be shared according to mutual consent.
+
+### Admin Panel
+
+Administrators will be able to:
+
+- Review new profiles
+- Review verification information
+- Approve 
