@@ -163,6 +163,7 @@ After logout, protected account pages are no longer accessible without signing i
 
 - [ ] Mobile number collection
 - [ ] Country calling code
+- [ ] Replace free-text mobile calling-code entry with a human-readable country/calling-code selector (e.g. India (+91), Canada (+1), United States (+1), United Kingdom (+44))
 - [ ] OTP provider
 - [ ] Phone verification
 - [ ] Verified-phone status
