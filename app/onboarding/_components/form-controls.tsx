@@ -99,12 +99,66 @@ export function TextField({
   );
 }
 
+type TextAreaFieldProps = {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hint?: string;
+  error?: string;
+  maxLength?: number;
+  rows?: number;
+};
+
+export function TextAreaField({
+  name,
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  maxLength,
+  rows = 4,
+}: TextAreaFieldProps) {
+  const describedBy = [
+    hint ? `${name}-hint` : "",
+    error ? `${name}-error` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div>
+      <label className="block text-sm font-medium text-slate-800" htmlFor={name}>
+        {label}
+      </label>
+      <textarea
+        aria-describedby={describedBy || undefined}
+        aria-invalid={Boolean(error)}
+        className={`${inputClassName} min-h-28 resize-y`}
+        id={name}
+        maxLength={maxLength}
+        name={name}
+        onChange={(event) => onChange(event.target.value)}
+        rows={rows}
+        value={value}
+      />
+      <Descriptions error={error} hint={hint} name={name} />
+      {maxLength !== undefined && (
+        <p className="mt-1 text-right text-xs text-slate-500">
+          {value.length} / {maxLength} characters
+        </p>
+      )}
+    </div>
+  );
+}
+
 type SelectFieldProps = {
   name: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
+  options: readonly { value: string; label: string }[];
   autoComplete?: string;
   placeholder?: string;
   hint?: string;
@@ -161,7 +215,7 @@ type RadioGroupProps = {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
+  options: readonly { value: string; label: string }[];
   hint?: string;
   error?: string;
 };
@@ -200,6 +254,67 @@ export function RadioGroup({
               name={name}
               onChange={() => onChange(option.value)}
               type="radio"
+              value={option.value}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      <Descriptions error={error} hint={hint} name={name} />
+    </fieldset>
+  );
+}
+
+type CheckboxGroupProps = {
+  name: string;
+  label: string;
+  values: string[];
+  onChange: (values: string[]) => void;
+  options: readonly { value: string; label: string }[];
+  hint?: string;
+  error?: string;
+};
+
+export function CheckboxGroup({
+  name,
+  label,
+  values,
+  onChange,
+  options,
+  hint,
+  error,
+}: CheckboxGroupProps) {
+  const describedBy = [
+    hint ? `${name}-hint` : "",
+    error ? `${name}-error` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <fieldset
+      aria-describedby={describedBy || undefined}
+      className="min-w-0"
+    >
+      <legend className="text-sm font-medium text-slate-800">{label}</legend>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {options.map((option) => (
+          <label
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 hover:border-[#18314f]"
+            key={option.value}
+          >
+            <input
+              checked={values.includes(option.value)}
+              className="size-4 accent-[#18314f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+              name={name}
+              onChange={(event) => {
+                onChange(
+                  event.target.checked
+                    ? [...values, option.value]
+                    : values.filter((value) => value !== option.value),
+                );
+              }}
+              type="checkbox"
               value={option.value}
             />
             {option.label}
@@ -253,8 +368,8 @@ export function ActionFeedback({
     <p
       className={
         status === "error"
-          ? "text-sm leading-6 text-red-800"
-          : "text-sm leading-6 text-[#276344]"
+          ? "whitespace-pre-line text-sm leading-6 text-red-800"
+          : "whitespace-pre-line text-sm leading-6 text-[#276344]"
       }
       role={status === "error" ? "alert" : "status"}
     >

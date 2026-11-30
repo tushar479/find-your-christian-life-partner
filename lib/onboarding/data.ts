@@ -3,17 +3,31 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import {
   EMPTY_BASIC_FORM,
+  EMPTY_CHURCH_FORM,
+  EMPTY_EDUCATION_FORM,
+  EMPTY_FAITH_FORM,
   EMPTY_LOCATION_FORM,
   type BasicContactFields,
   type BasicProfileFields,
   type BasicFormValues,
+  type ChurchFormValues,
+  type ChurchProfileFields,
+  type EducationFormValues,
+  type EducationProfileFields,
+  type FaithFormValues,
+  type FaithProfileFields,
   type LocationProfileFields,
   type LocationFormValues,
 } from "@/lib/onboarding/validation";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 type StepFields = Partial<
-  BasicProfileFields & BasicContactFields & LocationProfileFields
+  BasicProfileFields &
+    BasicContactFields &
+    LocationProfileFields &
+    FaithProfileFields &
+    ChurchProfileFields &
+    EducationProfileFields
 >;
 type EditableTable = "profiles" | "private_contacts";
 
@@ -27,6 +41,16 @@ function asString(value: unknown) {
 
 function asNumberString(value: unknown) {
   return typeof value === "number" ? String(value) : "";
+}
+
+function asBooleanString(value: unknown) {
+  return typeof value === "boolean" ? String(value) : "";
+}
+
+function asStringArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function logReadError(table: EditableTable, code: string) {
@@ -118,16 +142,135 @@ export async function loadLocationDraft(
   };
 }
 
+export async function loadFaithDraft(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<FaithFormValues>> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      "christian_faith_confirmed,denomination_code,denomination_other,baptized,faith_importance,faith_journey",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    logReadError("profiles", error.code);
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    values: {
+      ...EMPTY_FAITH_FORM,
+      christian_faith_confirmed: asBooleanString(
+        data?.christian_faith_confirmed,
+      ),
+      denomination_code: asString(data?.denomination_code),
+      denomination_other: asString(data?.denomination_other),
+      baptized: asBooleanString(data?.baptized),
+      faith_importance: asString(data?.faith_importance),
+      faith_journey: asString(data?.faith_journey),
+    },
+  };
+}
+
+export async function loadChurchDraft(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<ChurchFormValues>> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      "church_attendance_status,church_name,church_country_code,church_state_province,church_city,years_at_church,attendance_frequency,ministry_involvement,ministry_description",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    logReadError("profiles", error.code);
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    values: {
+      ...EMPTY_CHURCH_FORM,
+      church_attendance_status: asString(data?.church_attendance_status),
+      church_name: asString(data?.church_name),
+      church_country_code: asString(data?.church_country_code),
+      church_state_province: asString(data?.church_state_province),
+      church_city: asString(data?.church_city),
+      years_at_church: asNumberString(data?.years_at_church),
+      attendance_frequency: asString(data?.attendance_frequency),
+      ministry_involvement: asBooleanString(data?.ministry_involvement),
+      ministry_description: asString(data?.ministry_description),
+    },
+  };
+}
+
+export async function loadEducationDraft(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<EducationFormValues>> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      "education_level,education_details,field_of_study,occupation_category,occupation_title,employment_status,mother_tongue_code,languages",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    logReadError("profiles", error.code);
+    return { ok: false };
+  }
+
+  const motherTongueCode = asString(data?.mother_tongue_code);
+
+  return {
+    ok: true,
+    values: {
+      ...EMPTY_EDUCATION_FORM,
+      education_level: asString(data?.education_level),
+      education_details: asString(data?.education_details),
+      field_of_study: asString(data?.field_of_study),
+      occupation_category: asString(data?.occupation_category),
+      occupation_title: asString(data?.occupation_title),
+      employment_status: asString(data?.employment_status),
+      mother_tongue_code: motherTongueCode,
+      languages: asStringArray(data?.languages).filter(
+        (language) => language !== motherTongueCode,
+      ),
+    },
+  };
+}
+
 export async function getResumeDestination(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<DraftLoadResult<string>> {
-  const [basicResult, locationResult] = await Promise.all([
+  const [
+    basicResult,
+    locationResult,
+    faithResult,
+    churchResult,
+    educationResult,
+  ] = await Promise.all([
     loadBasicDraft(supabase, userId),
     loadLocationDraft(supabase, userId),
+    loadFaithDraft(supabase, userId),
+    loadChurchDraft(supabase, userId),
+    loadEducationDraft(supabase, userId),
   ]);
 
-  if (!basicResult.ok || !locationResult.ok) {
+  if (
+    !basicResult.ok ||
+    !locationResult.ok ||
+    !faithResult.ok ||
+    !churchResult.ok ||
+    !educationResult.ok
+  ) {
     return { ok: false };
   }
 
@@ -160,7 +303,49 @@ export async function getResumeDestination(
     return { ok: true, values: "/onboarding/location" };
   }
 
-  return { ok: true, values: "/onboarding/location" };
+  const faith = faithResult.values;
+  const faithComplete = Boolean(
+    faith.christian_faith_confirmed !== "" &&
+      faith.denomination_code &&
+      (faith.denomination_code !== "other" ||
+        faith.denomination_other.trim()) &&
+      faith.baptized !== "" &&
+      faith.faith_importance &&
+      faith.faith_journey.trim(),
+  );
+
+  if (!faithComplete) {
+    return { ok: true, values: "/onboarding/faith" };
+  }
+
+  const church = churchResult.values;
+  const churchComplete = Boolean(
+    church.church_attendance_status &&
+      (church.church_attendance_status !== "yes" ||
+        (church.church_name.trim() &&
+          church.church_country_code &&
+          church.church_city.trim() &&
+          (church.ministry_involvement !== "true" ||
+            church.ministry_description.trim()))),
+  );
+
+  if (!churchComplete) {
+    return { ok: true, values: "/onboarding/church" };
+  }
+
+  const education = educationResult.values;
+  const educationComplete = Boolean(
+    education.education_level &&
+      education.occupation_category &&
+      education.occupation_title.trim() &&
+      education.mother_tongue_code,
+  );
+
+  if (!educationComplete) {
+    return { ok: true, values: "/onboarding/education" };
+  }
+
+  return { ok: true, values: "/onboarding/education" };
 }
 
 function logWriteError(table: EditableTable, code: string) {

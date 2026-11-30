@@ -3,10 +3,8 @@ import { connection } from "next/server";
 import LocationForm from "@/app/onboarding/_components/location-form";
 import OnboardingDataMessage from "@/app/onboarding/_components/data-message";
 import { requireOnboardingPageAccess } from "@/lib/onboarding/auth";
-import { SUPPORTED_COUNTRY_CODES } from "@/lib/onboarding/country-codes";
 import { loadLocationDraft } from "@/lib/onboarding/data";
-
-const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+import { getCountryOptions } from "@/lib/onboarding/options";
 
 export default function LocationOnboardingPage() {
   return (
@@ -24,10 +22,7 @@ export default function LocationOnboardingPage() {
 
 async function LocationOnboardingPageContent() {
   await connection();
-  const countries = SUPPORTED_COUNTRY_CODES.map((value) => ({
-    value,
-    label: countryNames.of(value) ?? value,
-  })).sort((left, right) => left.label.localeCompare(right.label, "en"));
+  const countries = getCountryOptions();
 
   const access = await requireOnboardingPageAccess();
 

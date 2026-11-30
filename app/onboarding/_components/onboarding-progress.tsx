@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ONBOARDING_STEPS,
   getStepPath,
+  isImplementedOnboardingStep,
 } from "@/lib/onboarding/config";
 
 export default function OnboardingProgress() {
@@ -45,7 +46,7 @@ export default function OnboardingProgress() {
       <ol className="hidden grid-cols-7 gap-2 sm:grid">
         {ONBOARDING_STEPS.map((step, index) => {
           const isCurrent = index === currentIndex;
-          const isImplemented = step.slug === "basic" || step.slug === "location";
+          const isImplemented = isImplementedOnboardingStep(step.slug);
           const itemClass = isCurrent
             ? "border-[#18314f] bg-[#f1f4f7] text-[#18314f]"
             : isImplemented

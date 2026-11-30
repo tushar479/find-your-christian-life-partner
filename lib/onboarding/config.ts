@@ -10,7 +10,21 @@ export const ONBOARDING_STEPS = [
 
 export type OnboardingStepSlug = (typeof ONBOARDING_STEPS)[number]["slug"];
 
-export const IMPLEMENTED_ONBOARDING_STEPS = ["basic", "location"] as const;
+export const IMPLEMENTED_ONBOARDING_STEPS = [
+  "basic",
+  "location",
+  "faith",
+  "church",
+  "education",
+] as const satisfies readonly OnboardingStepSlug[];
+
+const implementedStepSet: ReadonlySet<OnboardingStepSlug> = new Set(
+  IMPLEMENTED_ONBOARDING_STEPS,
+);
+
+export function isImplementedOnboardingStep(slug: OnboardingStepSlug) {
+  return implementedStepSet.has(slug);
+}
 
 export function getStepPath(slug: OnboardingStepSlug) {
   return `/onboarding/${slug}`;
