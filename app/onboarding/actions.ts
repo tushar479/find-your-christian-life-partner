@@ -9,13 +9,17 @@ import {
   validateChurchForm,
   validateEducationForm,
   validateFaithForm,
+  validateFamilyForm,
   validateLocationForm,
+  validatePreferencesForm,
   type BasicFormValues,
   type ChurchFormValues,
   type EducationFormValues,
+  type FamilyFormValues,
   type FaithFormValues,
   type LocationFormValues,
   type OnboardingActionState,
+  type PreferencesFormValues,
 } from "@/lib/onboarding/validation";
 
 const SAVE_FAILURE_MESSAGE =
@@ -125,6 +129,71 @@ function getEducationFormValues(formData: FormData): EducationFormValues {
   };
 }
 
+function getFamilyFormValues(formData: FormData): FamilyFormValues {
+  return {
+    about_me: getString(formData, "about_me"),
+    christian_family_background: getString(
+      formData,
+      "christian_family_background",
+    ),
+    parents_christian: getString(formData, "parents_christian"),
+    number_of_siblings: getString(formData, "number_of_siblings"),
+    family_location: getString(formData, "family_location"),
+    family_description: getString(formData, "family_description"),
+    family_values: getString(formData, "family_values"),
+    willing_to_relocate: getString(formData, "willing_to_relocate"),
+    smoking: getString(formData, "smoking"),
+    alcohol_use: getString(formData, "alcohol_use"),
+    has_children: getString(formData, "has_children"),
+    number_of_children: getString(formData, "number_of_children"),
+    children_living_with_member: getString(
+      formData,
+      "children_living_with_member",
+    ),
+  };
+}
+
+function getPreferencesFormValues(formData: FormData): PreferencesFormValues {
+  return {
+    minimum_age: getString(formData, "minimum_age"),
+    maximum_age: getString(formData, "maximum_age"),
+    preferred_country_codes: getStringValues(
+      formData,
+      "preferred_country_codes",
+    ),
+    preferred_states_provinces: getStringValues(
+      formData,
+      "preferred_states_provinces",
+    ),
+    preferred_denomination_codes: getStringValues(
+      formData,
+      "preferred_denomination_codes",
+    ),
+    baptized_partner_requirement: getString(
+      formData,
+      "baptized_partner_requirement",
+    ),
+    preferred_marital_statuses: getStringValues(
+      formData,
+      "preferred_marital_statuses",
+    ),
+    preferred_education_levels: getStringValues(
+      formData,
+      "preferred_education_levels",
+    ),
+    preferred_language_codes: getStringValues(
+      formData,
+      "preferred_language_codes",
+    ),
+    relocation_expectation: getString(
+      formData,
+      "relocation_expectation",
+    ),
+    faith_expectations: getString(formData, "faith_expectations"),
+    other_preferences: getString(formData, "other_preferences"),
+  };
+}
+
 function refreshOnboardingPages() {
   revalidatePath("/onboarding");
   revalidatePath("/onboarding/basic");
@@ -132,6 +201,8 @@ function refreshOnboardingPages() {
   revalidatePath("/onboarding/faith");
   revalidatePath("/onboarding/church");
   revalidatePath("/onboarding/education");
+  revalidatePath("/onboarding/family");
+  revalidatePath("/onboarding/preferences");
 }
 
 export async function saveBasicAction(
@@ -361,13 +432,13 @@ export async function saveEducationAction(
   if (intent === "exit") {
     redirect("/account");
   }
+  if (intent === "continue") {
+    redirect("/onboarding/family");
+  }
 
   return {
     status: "success",
-    message:
-      intent === "continue"
-        ? "Education and career information saved.\nThe next profile section will be available in the next development phase."
-        : "Education and career information saved.",
+    message: "Education and career information saved.",
     savedEducationValues: {
       education_level: validation.value.education_level ?? "",
       education_details: validation.value.education_details ?? "",
@@ -377,6 +448,136 @@ export async function saveEducationAction(
       employment_status: validation.value.employment_status ?? "",
       mother_tongue_code: validation.value.mother_tongue_code ?? "",
       languages: validation.value.languages,
+    },
+  };
+}
+
+export async function saveFamilyAction(
+  previousState: OnboardingActionState,
+  formData: FormData,
+): Promise<OnboardingActionState> {
+  void previousState;
+
+  const access = await getOnboardingAccess();
+  if (access.status !== "authenticated") {
+    return accessFailure(access.status);
+  }
+
+  const validation = validateFamilyForm(getFamilyFormValues(formData));
+  if (!validation.ok) {
+    return {
+      status: "error",
+      message: "Review the highlighted fields and try again.",
+      fieldErrors: validation.errors,
+    };
+  }
+
+  const saved = await saveOwnStepFields(
+    access.supabase,
+    "profiles",
+    access.userId,
+    validation.value,
+  );
+  if (!saved) {
+    return { status: "error", message: SAVE_FAILURE_MESSAGE };
+  }
+
+  refreshOnboardingPages();
+
+  const intent = getString(formData, "intent");
+  if (intent === "exit") {
+    redirect("/account");
+  }
+  if (intent === "continue") {
+    redirect("/onboarding/preferences");
+  }
+
+  const value = validation.value;
+  return {
+    status: "success",
+    message: "Family and lifestyle information saved.",
+    savedFamilyValues: {
+      about_me: value.about_me ?? "",
+      christian_family_background: value.christian_family_background ?? "",
+      parents_christian:
+        value.parents_christian === null ? "" : String(value.parents_christian),
+      number_of_siblings:
+        value.number_of_siblings === null
+          ? ""
+          : String(value.number_of_siblings),
+      family_location: value.family_location ?? "",
+      family_description: value.family_description ?? "",
+      family_values: value.family_values ?? "",
+      willing_to_relocate: value.willing_to_relocate ?? "",
+      smoking: value.smoking ?? "",
+      alcohol_use: value.alcohol_use ?? "",
+      has_children:
+        value.has_children === null ? "" : String(value.has_children),
+      number_of_children:
+        value.number_of_children === null
+          ? ""
+          : String(value.number_of_children),
+      children_living_with_member: value.children_living_with_member ?? "",
+    },
+  };
+}
+
+export async function savePreferencesAction(
+  previousState: OnboardingActionState,
+  formData: FormData,
+): Promise<OnboardingActionState> {
+  void previousState;
+
+  const access = await getOnboardingAccess();
+  if (access.status !== "authenticated") {
+    return accessFailure(access.status);
+  }
+
+  const validation = validatePreferencesForm(
+    getPreferencesFormValues(formData),
+  );
+  if (!validation.ok) {
+    return {
+      status: "error",
+      message: "Review the highlighted fields and try again.",
+      fieldErrors: validation.errors,
+    };
+  }
+
+  const saved = await saveOwnStepFields(
+    access.supabase,
+    "partner_preferences",
+    access.userId,
+    validation.value,
+  );
+  if (!saved) {
+    return { status: "error", message: SAVE_FAILURE_MESSAGE };
+  }
+
+  refreshOnboardingPages();
+
+  if (getString(formData, "intent") === "exit") {
+    redirect("/account");
+  }
+
+  const value = validation.value;
+  return {
+    status: "success",
+    message:
+      "Partner preferences saved.\nThe profile summary will be available in the next development phase.",
+    savedPreferencesValues: {
+      minimum_age: value.minimum_age === null ? "" : String(value.minimum_age),
+      maximum_age: value.maximum_age === null ? "" : String(value.maximum_age),
+      preferred_country_codes: value.preferred_country_codes,
+      preferred_states_provinces: value.preferred_states_provinces,
+      preferred_denomination_codes: value.preferred_denomination_codes,
+      baptized_partner_requirement: value.baptized_partner_requirement ?? "",
+      preferred_marital_statuses: value.preferred_marital_statuses ?? [],
+      preferred_education_levels: value.preferred_education_levels,
+      preferred_language_codes: value.preferred_language_codes,
+      relocation_expectation: value.relocation_expectation ?? "",
+      faith_expectations: value.faith_expectations ?? "",
+      other_preferences: value.other_preferences ?? "",
     },
   };
 }

@@ -14,6 +14,7 @@ import {
   type BasicFormValues,
   validateBasicForm,
 } from "@/lib/onboarding/validation";
+import { MARITAL_STATUS_OPTIONS } from "@/lib/onboarding/options";
 
 type BasicFormProps = {
   initialValues: BasicFormValues;
@@ -22,13 +23,6 @@ type BasicFormProps = {
 const GENDER_OPTIONS = [
   { value: "male", label: "Male" },
   { value: "female", label: "Female" },
-];
-
-const MARITAL_STATUS_OPTIONS = [
-  { value: "never_married", label: "Never married" },
-  { value: "divorced", label: "Divorced" },
-  { value: "widowed", label: "Widowed" },
-  { value: "annulled", label: "Annulled" },
 ];
 
 export default function BasicForm({ initialValues }: BasicFormProps) {

@@ -4,12 +4,13 @@ import type { ChangeEvent, ReactNode } from "react";
 
 type TextFieldProps = {
   name: string;
+  id?: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   hint?: string;
   error?: string;
-  type?: "text" | "date" | "number" | "tel";
+  type?: "text" | "date" | "number" | "search" | "tel";
   inputMode?: "numeric" | "tel" | "text";
   autoComplete?: string;
   maxLength?: number;
@@ -23,24 +24,26 @@ const inputClassName =
 
 function Descriptions({
   name,
+  id = name,
   hint,
   error,
 }: {
   name: string;
+  id?: string;
   hint?: string;
   error?: string;
 }) {
   return (
     <>
       {hint && (
-        <p className="mt-1.5 text-sm leading-5 text-slate-600" id={`${name}-hint`}>
+        <p className="mt-1.5 text-sm leading-5 text-slate-600" id={`${id}-hint`}>
           {hint}
         </p>
       )}
       {error && (
         <p
           className="mt-1.5 text-sm leading-5 text-red-800"
-          id={`${name}-error`}
+          id={`${id}-error`}
         >
           {error}
         </p>
@@ -51,6 +54,7 @@ function Descriptions({
 
 export function TextField({
   name,
+  id,
   label,
   value,
   onChange,
@@ -64,16 +68,17 @@ export function TextField({
   max,
   step,
 }: TextFieldProps) {
+  const fieldId = id ?? name;
   const describedBy = [
-    hint ? `${name}-hint` : "",
-    error ? `${name}-error` : "",
+    hint ? `${fieldId}-hint` : "",
+    error ? `${fieldId}-error` : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-800" htmlFor={name}>
+      <label className="block text-sm font-medium text-slate-800" htmlFor={fieldId}>
         {label}
       </label>
       <input
@@ -81,7 +86,7 @@ export function TextField({
         aria-invalid={Boolean(error)}
         autoComplete={autoComplete}
         className={inputClassName}
-        id={name}
+        id={fieldId}
         inputMode={inputMode}
         max={max}
         maxLength={maxLength}
@@ -94,7 +99,7 @@ export function TextField({
         type={type}
         value={value}
       />
-      <Descriptions error={error} hint={hint} name={name} />
+      <Descriptions error={error} hint={hint} id={fieldId} name={name} />
     </div>
   );
 }

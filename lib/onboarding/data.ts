@@ -5,8 +5,10 @@ import {
   EMPTY_BASIC_FORM,
   EMPTY_CHURCH_FORM,
   EMPTY_EDUCATION_FORM,
+  EMPTY_FAMILY_FORM,
   EMPTY_FAITH_FORM,
   EMPTY_LOCATION_FORM,
+  EMPTY_PREFERENCES_FORM,
   type BasicContactFields,
   type BasicProfileFields,
   type BasicFormValues,
@@ -14,10 +16,14 @@ import {
   type ChurchProfileFields,
   type EducationFormValues,
   type EducationProfileFields,
+  type FamilyFormValues,
+  type FamilyProfileFields,
   type FaithFormValues,
   type FaithProfileFields,
   type LocationProfileFields,
   type LocationFormValues,
+  type PartnerPreferencesFields,
+  type PreferencesFormValues,
 } from "@/lib/onboarding/validation";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -27,9 +33,11 @@ type StepFields = Partial<
     LocationProfileFields &
     FaithProfileFields &
     ChurchProfileFields &
-    EducationProfileFields
+    EducationProfileFields &
+    FamilyProfileFields &
+    PartnerPreferencesFields
 >;
-type EditableTable = "profiles" | "private_contacts";
+type EditableTable = "profiles" | "private_contacts" | "partner_preferences";
 
 export type DraftLoadResult<T> =
   | { ok: true; values: T }
@@ -246,6 +254,95 @@ export async function loadEducationDraft(
   };
 }
 
+export async function loadFamilyDraft(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<FamilyFormValues>> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(
+      "about_me,christian_family_background,parents_christian,number_of_siblings,family_location,family_description,family_values,willing_to_relocate,smoking,alcohol_use,has_children,number_of_children,children_living_with_member",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    logReadError("profiles", error.code);
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    values: {
+      ...EMPTY_FAMILY_FORM,
+      about_me: asString(data?.about_me),
+      christian_family_background: asString(
+        data?.christian_family_background,
+      ),
+      parents_christian: asBooleanString(data?.parents_christian),
+      number_of_siblings: asNumberString(data?.number_of_siblings),
+      family_location: asString(data?.family_location),
+      family_description: asString(data?.family_description),
+      family_values: asString(data?.family_values),
+      willing_to_relocate: asString(data?.willing_to_relocate),
+      smoking: asString(data?.smoking),
+      alcohol_use: asString(data?.alcohol_use),
+      has_children: asBooleanString(data?.has_children),
+      number_of_children: asNumberString(data?.number_of_children),
+      children_living_with_member: asString(
+        data?.children_living_with_member,
+      ),
+    },
+  };
+}
+
+export async function loadPreferencesDraft(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<PreferencesFormValues>> {
+  const { data, error } = await supabase
+    .from("partner_preferences")
+    .select(
+      "minimum_age,maximum_age,preferred_country_codes,preferred_states_provinces,preferred_denomination_codes,baptized_partner_requirement,preferred_marital_statuses,preferred_education_levels,preferred_language_codes,relocation_expectation,faith_expectations,other_preferences",
+    )
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    logReadError("partner_preferences", error.code);
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    values: {
+      ...EMPTY_PREFERENCES_FORM,
+      minimum_age: asNumberString(data?.minimum_age),
+      maximum_age: asNumberString(data?.maximum_age),
+      preferred_country_codes: asStringArray(data?.preferred_country_codes),
+      preferred_states_provinces: asStringArray(
+        data?.preferred_states_provinces,
+      ),
+      preferred_denomination_codes: asStringArray(
+        data?.preferred_denomination_codes,
+      ),
+      baptized_partner_requirement: asString(
+        data?.baptized_partner_requirement,
+      ),
+      preferred_marital_statuses: asStringArray(
+        data?.preferred_marital_statuses,
+      ),
+      preferred_education_levels: asStringArray(
+        data?.preferred_education_levels,
+      ),
+      preferred_language_codes: asStringArray(data?.preferred_language_codes),
+      relocation_expectation: asString(data?.relocation_expectation),
+      faith_expectations: asString(data?.faith_expectations),
+      other_preferences: asString(data?.other_preferences),
+    },
+  };
+}
+
 export async function getResumeDestination(
   supabase: SupabaseClient,
   userId: string,
@@ -256,12 +353,16 @@ export async function getResumeDestination(
     faithResult,
     churchResult,
     educationResult,
+    familyResult,
+    preferencesResult,
   ] = await Promise.all([
     loadBasicDraft(supabase, userId),
     loadLocationDraft(supabase, userId),
     loadFaithDraft(supabase, userId),
     loadChurchDraft(supabase, userId),
     loadEducationDraft(supabase, userId),
+    loadFamilyDraft(supabase, userId),
+    loadPreferencesDraft(supabase, userId),
   ]);
 
   if (
@@ -269,7 +370,9 @@ export async function getResumeDestination(
     !locationResult.ok ||
     !faithResult.ok ||
     !churchResult.ok ||
-    !educationResult.ok
+    !educationResult.ok ||
+    !familyResult.ok ||
+    !preferencesResult.ok
   ) {
     return { ok: false };
   }
@@ -345,7 +448,32 @@ export async function getResumeDestination(
     return { ok: true, values: "/onboarding/education" };
   }
 
-  return { ok: true, values: "/onboarding/education" };
+  const family = familyResult.values;
+  if (!family.about_me.trim()) {
+    return { ok: true, values: "/onboarding/family" };
+  }
+
+  const preferences = preferencesResult.values;
+  const hasMinimumAge = Boolean(preferences.minimum_age.trim());
+  const hasMaximumAge = Boolean(preferences.maximum_age.trim());
+  const ageRangeComplete =
+    (!hasMinimumAge && !hasMaximumAge) ||
+    (hasMinimumAge &&
+      hasMaximumAge &&
+      Number(preferences.minimum_age) >= 18 &&
+      Number(preferences.minimum_age) <= 100 &&
+      Number(preferences.maximum_age) >= 18 &&
+      Number(preferences.maximum_age) <= 100 &&
+      Number(preferences.maximum_age) >= Number(preferences.minimum_age));
+  const preferencesComplete = Boolean(
+    preferences.faith_expectations.trim() && ageRangeComplete,
+  );
+
+  if (!preferencesComplete) {
+    return { ok: true, values: "/onboarding/preferences" };
+  }
+
+  return { ok: true, values: "/onboarding/preferences" };
 }
 
 function logWriteError(table: EditableTable, code: string) {

@@ -16,6 +16,8 @@ export const IMPLEMENTED_ONBOARDING_STEPS = [
   "faith",
   "church",
   "education",
+  "family",
+  "preferences",
 ] as const satisfies readonly OnboardingStepSlug[];
 
 const implementedStepSet: ReadonlySet<OnboardingStepSlug> = new Set(

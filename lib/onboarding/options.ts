@@ -49,6 +49,46 @@ export const ATTENDANCE_FREQUENCY_OPTIONS = [
   { value: "other", label: "Other" },
 ] as const satisfies readonly OnboardingOption[];
 
+export const MARITAL_STATUS_OPTIONS = [
+  { value: "never_married", label: "Never married" },
+  { value: "divorced", label: "Divorced" },
+  { value: "widowed", label: "Widowed" },
+  { value: "annulled", label: "Annulled" },
+] as const satisfies readonly OnboardingOption[];
+
+export const OPTIONAL_BOOLEAN_OPTIONS = [
+  { value: "", label: "Not answered" },
+  { value: "true", label: "Yes" },
+  { value: "false", label: "No" },
+] as const satisfies readonly OnboardingOption[];
+
+export const RELOCATION_OPTIONS = [
+  { value: "yes", label: "Yes" },
+  { value: "maybe", label: "Maybe" },
+  { value: "no", label: "No" },
+] as const satisfies readonly OnboardingOption[];
+
+export const SMOKING_OPTIONS = [
+  { value: "never", label: "Never" },
+  { value: "occasionally", label: "Occasionally" },
+  { value: "yes", label: "Yes" },
+  { value: "prefer_not_to_say", label: "Prefer not to say" },
+] as const satisfies readonly OnboardingOption[];
+
+export const ALCOHOL_USE_OPTIONS = SMOKING_OPTIONS;
+
+export const CHILDREN_LIVING_WITH_MEMBER_OPTIONS = [
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+  { value: "some", label: "Some" },
+] as const satisfies readonly OnboardingOption[];
+
+export const BAPTIZED_PARTNER_REQUIREMENT_OPTIONS = [
+  { value: "required", label: "Must be baptized" },
+  { value: "preferred", label: "Prefer baptized" },
+  { value: "not_required", label: "No preference" },
+] as const satisfies readonly OnboardingOption[];
+
 export const EDUCATION_LEVEL_OPTIONS = [
   { value: "high_school", label: "High school" },
   { value: "diploma", label: "Diploma" },

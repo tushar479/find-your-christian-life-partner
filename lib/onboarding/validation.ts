@@ -1,13 +1,19 @@
 import { isSupportedCountryCode } from "@/lib/onboarding/country-codes";
 import {
   ATTENDANCE_FREQUENCY_OPTIONS,
+  ALCOHOL_USE_OPTIONS,
+  BAPTIZED_PARTNER_REQUIREMENT_OPTIONS,
   CHURCH_ATTENDANCE_STATUS_OPTIONS,
+  CHILDREN_LIVING_WITH_MEMBER_OPTIONS,
   DENOMINATION_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
   EMPLOYMENT_STATUS_OPTIONS,
   FAITH_IMPORTANCE_OPTIONS,
   LANGUAGE_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
   OCCUPATION_CATEGORY_OPTIONS,
+  RELOCATION_OPTIONS,
+  SMOKING_OPTIONS,
   type OptionValue,
 } from "@/lib/onboarding/options";
 
@@ -65,6 +71,37 @@ export interface EducationFormValues {
   languages: string[];
 }
 
+export interface FamilyFormValues {
+  about_me: string;
+  christian_family_background: string;
+  parents_christian: string;
+  number_of_siblings: string;
+  family_location: string;
+  family_description: string;
+  family_values: string;
+  willing_to_relocate: string;
+  smoking: string;
+  alcohol_use: string;
+  has_children: string;
+  number_of_children: string;
+  children_living_with_member: string;
+}
+
+export interface PreferencesFormValues {
+  minimum_age: string;
+  maximum_age: string;
+  preferred_country_codes: string[];
+  preferred_states_provinces: string[];
+  preferred_denomination_codes: string[];
+  baptized_partner_requirement: string;
+  preferred_marital_statuses: string[];
+  preferred_education_levels: string[];
+  preferred_language_codes: string[];
+  relocation_expectation: string;
+  faith_expectations: string;
+  other_preferences: string;
+}
+
 export interface BasicProfileFields {
   display_first_name: string | null;
   date_of_birth: string | null;
@@ -104,6 +141,16 @@ export type OccupationCategory = OptionValue<
 >;
 export type EmploymentStatus = OptionValue<typeof EMPLOYMENT_STATUS_OPTIONS>;
 export type LanguageCode = OptionValue<typeof LANGUAGE_OPTIONS>;
+export type MaritalStatus = OptionValue<typeof MARITAL_STATUS_OPTIONS>;
+export type RelocationChoice = OptionValue<typeof RELOCATION_OPTIONS>;
+export type SmokingStatus = OptionValue<typeof SMOKING_OPTIONS>;
+export type AlcoholUseStatus = OptionValue<typeof ALCOHOL_USE_OPTIONS>;
+export type ChildrenLivingWithMember = OptionValue<
+  typeof CHILDREN_LIVING_WITH_MEMBER_OPTIONS
+>;
+export type BaptizedPartnerRequirement = OptionValue<
+  typeof BAPTIZED_PARTNER_REQUIREMENT_OPTIONS
+>;
 
 export interface FaithProfileFields {
   christian_faith_confirmed: boolean | null;
@@ -137,8 +184,38 @@ export interface EducationProfileFields {
   languages: LanguageCode[];
 }
 
+export interface FamilyProfileFields {
+  about_me: string | null;
+  christian_family_background: string | null;
+  parents_christian: boolean | null;
+  number_of_siblings: number | null;
+  family_location: string | null;
+  family_description: string | null;
+  family_values: string | null;
+  willing_to_relocate: RelocationChoice | null;
+  smoking: SmokingStatus | null;
+  alcohol_use: AlcoholUseStatus | null;
+  has_children: boolean | null;
+  number_of_children: number | null;
+  children_living_with_member: ChildrenLivingWithMember | null;
+}
+
+export interface PartnerPreferencesFields {
+  minimum_age: number | null;
+  maximum_age: number | null;
+  preferred_country_codes: string[];
+  preferred_states_provinces: string[];
+  preferred_denomination_codes: DenominationCode[];
+  baptized_partner_requirement: BaptizedPartnerRequirement | null;
+  preferred_marital_statuses: MaritalStatus[] | null;
+  preferred_education_levels: EducationLevel[];
+  preferred_language_codes: LanguageCode[];
+  relocation_expectation: RelocationChoice | null;
+  faith_expectations: string | null;
+  other_preferences: string | null;
+}
+
 type Gender = "male" | "female";
-type MaritalStatus = "never_married" | "divorced" | "widowed" | "annulled";
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
@@ -150,6 +227,8 @@ export type OnboardingActionState =
       status: "success";
       message: string;
       savedEducationValues?: EducationFormValues;
+      savedFamilyValues?: FamilyFormValues;
+      savedPreferencesValues?: PreferencesFormValues;
     }
   | {
       status: "error";
@@ -211,6 +290,37 @@ export const EMPTY_EDUCATION_FORM: EducationFormValues = {
   employment_status: "",
   mother_tongue_code: "",
   languages: [],
+};
+
+export const EMPTY_FAMILY_FORM: FamilyFormValues = {
+  about_me: "",
+  christian_family_background: "",
+  parents_christian: "",
+  number_of_siblings: "",
+  family_location: "",
+  family_description: "",
+  family_values: "",
+  willing_to_relocate: "",
+  smoking: "",
+  alcohol_use: "",
+  has_children: "",
+  number_of_children: "",
+  children_living_with_member: "",
+};
+
+export const EMPTY_PREFERENCES_FORM: PreferencesFormValues = {
+  minimum_age: "",
+  maximum_age: "",
+  preferred_country_codes: [],
+  preferred_states_provinces: [""],
+  preferred_denomination_codes: [],
+  baptized_partner_requirement: "",
+  preferred_marital_statuses: [],
+  preferred_education_levels: [],
+  preferred_language_codes: [],
+  relocation_expectation: "",
+  faith_expectations: "",
+  other_preferences: "",
 };
 
 function isGender(value: string): value is Gender {
@@ -306,6 +416,118 @@ function parseOptionalBoolean(
   }
 
   errors[field] = "Choose Yes or No.";
+  return null;
+}
+
+function parseOptionalInteger(
+  errors: Record<string, string>,
+  field: string,
+  value: string,
+  minimum: number,
+  maximum: number,
+) {
+  const normalized = trimmed(value);
+  if (!normalized) {
+    return null;
+  }
+  if (
+    !/^\d+$/.test(normalized) ||
+    Number(normalized) < minimum ||
+    Number(normalized) > maximum
+  ) {
+    errors[field] = `Enter a whole number from ${minimum} to ${maximum}.`;
+    return null;
+  }
+  return Number(normalized);
+}
+
+function validateOptionArray<T extends readonly { value: string }[]>(
+  errors: Record<string, string>,
+  field: string,
+  values: string[],
+  options: T,
+  label: string,
+): Array<T[number]["value"]> {
+  if (!Array.isArray(values)) {
+    errors[field] = `Choose ${label} from the list.`;
+    return [];
+  }
+
+  const uniqueValues = [...new Set(values.map(trimmed).filter(Boolean))];
+  if (uniqueValues.length > 50) {
+    errors[field] = `Choose no more than 50 ${label}.`;
+  }
+
+  const validValues: Array<T[number]["value"]> = [];
+  for (const value of uniqueValues) {
+    if (isOptionValue(options, value)) {
+      validValues.push(value);
+    } else {
+      errors[field] = `Choose ${label} from the list.`;
+    }
+  }
+  return validValues;
+}
+
+function normalizeTextList(
+  errors: Record<string, string>,
+  field: string,
+  values: string[],
+) {
+  if (!Array.isArray(values)) {
+    errors[field] = "Enter values using the provided inputs.";
+    return [];
+  }
+  if (values.length > 50) {
+    errors[field] = "Use no more than 50 entries.";
+  }
+
+  const normalizedValues: string[] = [];
+  const seen = new Set<string>();
+
+  for (const value of values) {
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+      errors[field] = "Entries cannot contain control characters.";
+      continue;
+    }
+
+    const normalized = value.trim().replace(/\s+/g, " ");
+    if (!normalized) {
+      continue;
+    }
+    if (Array.from(normalized).length > 100) {
+      errors[field] = "Use no more than 100 characters per entry.";
+      continue;
+    }
+
+    const normalizedKey = normalized.toLowerCase();
+    if (!seen.has(normalizedKey)) {
+      seen.add(normalizedKey);
+      normalizedValues.push(normalized);
+    }
+  }
+
+  if (Array.from(normalizedValues.join("\u001f")).length > 5000) {
+    errors[field] = "The combined entries are too long.";
+  }
+  return normalizedValues;
+}
+
+function validateOptionalChoice<T extends readonly { value: string }[]>(
+  errors: Record<string, string>,
+  field: string,
+  value: string,
+  options: T,
+  label: string,
+): T[number]["value"] | null {
+  const normalized = trimmed(value);
+  if (!normalized) {
+    return null;
+  }
+  if (isOptionValue(options, normalized)) {
+    return normalized;
+  }
+  errors[field] = `Choose ${label} from the list.`;
   return null;
 }
 
@@ -719,6 +941,239 @@ export function validateEducationForm(
       employment_status: validEmploymentStatus,
       mother_tongue_code: validMotherTongueCode,
       languages: validLanguages,
+    },
+  };
+}
+
+export function validateFamilyForm(
+  values: FamilyFormValues,
+): ValidationResult<FamilyProfileFields> {
+  const errors: Record<string, string> = {};
+  const aboutMe = trimmed(values.about_me);
+  const christianFamilyBackground = trimmed(
+    values.christian_family_background,
+  );
+  const familyLocation = trimmed(values.family_location);
+  const familyDescription = trimmed(values.family_description);
+  const familyValues = trimmed(values.family_values);
+  const parentsChristian = parseOptionalBoolean(
+    errors,
+    "parents_christian",
+    values.parents_christian,
+  );
+  const hasChildren = parseOptionalBoolean(
+    errors,
+    "has_children",
+    values.has_children,
+  );
+  const numberOfSiblings = parseOptionalInteger(
+    errors,
+    "number_of_siblings",
+    values.number_of_siblings,
+    0,
+    50,
+  );
+
+  validateOptionalText(errors, "about_me", aboutMe, 2000);
+  validateOptionalText(
+    errors,
+    "christian_family_background",
+    christianFamilyBackground,
+    500,
+  );
+  validateOptionalText(errors, "family_location", familyLocation, 120);
+  validateOptionalText(errors, "family_description", familyDescription, 1000);
+  validateOptionalText(errors, "family_values", familyValues, 1000);
+
+  const willingToRelocate = validateOptionalChoice(
+    errors,
+    "willing_to_relocate",
+    values.willing_to_relocate,
+    RELOCATION_OPTIONS,
+    "a relocation preference",
+  );
+  const smoking = validateOptionalChoice(
+    errors,
+    "smoking",
+    values.smoking,
+    SMOKING_OPTIONS,
+    "a smoking preference",
+  );
+  const alcoholUse = validateOptionalChoice(
+    errors,
+    "alcohol_use",
+    values.alcohol_use,
+    ALCOHOL_USE_OPTIONS,
+    "an alcohol-use preference",
+  );
+
+  let numberOfChildren: number | null = null;
+  let childrenLivingWithMember: ChildrenLivingWithMember | null = null;
+  if (hasChildren === true) {
+    numberOfChildren = parseOptionalInteger(
+      errors,
+      "number_of_children",
+      values.number_of_children,
+      0,
+      20,
+    );
+    childrenLivingWithMember = validateOptionalChoice(
+      errors,
+      "children_living_with_member",
+      values.children_living_with_member,
+      CHILDREN_LIVING_WITH_MEMBER_OPTIONS,
+      "a listed response",
+    );
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+
+  return {
+    ok: true,
+    value: {
+      about_me: aboutMe || null,
+      christian_family_background: christianFamilyBackground || null,
+      parents_christian: parentsChristian,
+      number_of_siblings: numberOfSiblings,
+      family_location: familyLocation || null,
+      family_description: familyDescription || null,
+      family_values: familyValues || null,
+      willing_to_relocate: willingToRelocate,
+      smoking,
+      alcohol_use: alcoholUse,
+      has_children: hasChildren,
+      number_of_children: numberOfChildren,
+      children_living_with_member: childrenLivingWithMember,
+    },
+  };
+}
+
+export function validatePreferencesForm(
+  values: PreferencesFormValues,
+): ValidationResult<PartnerPreferencesFields> {
+  const errors: Record<string, string> = {};
+  const minimumAgeValue = trimmed(values.minimum_age);
+  const maximumAgeValue = trimmed(values.maximum_age);
+  let minimumAge: number | null = null;
+  let maximumAge: number | null = null;
+
+  if (minimumAgeValue) {
+    minimumAge = parseOptionalInteger(
+      errors,
+      "minimum_age",
+      minimumAgeValue,
+      18,
+      100,
+    );
+  }
+  if (maximumAgeValue) {
+    maximumAge = parseOptionalInteger(
+      errors,
+      "maximum_age",
+      maximumAgeValue,
+      18,
+      100,
+    );
+  }
+  if (
+    minimumAge !== null &&
+    maximumAge !== null &&
+    maximumAge < minimumAge
+  ) {
+    errors.maximum_age =
+      "Maximum age must be greater than or equal to minimum age.";
+  }
+
+  const preferredCountryCodes = [
+    ...new Set(
+      values.preferred_country_codes
+        .map((code) => trimmed(code).toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
+  if (preferredCountryCodes.length > 50) {
+    errors.preferred_country_codes = "Choose no more than 50 countries.";
+  }
+  if (preferredCountryCodes.some((code) => !isSupportedCountryCode(code))) {
+    errors.preferred_country_codes =
+      "Choose countries from the supported list.";
+  }
+
+  const preferredStatesProvinces = normalizeTextList(
+    errors,
+    "preferred_states_provinces",
+    values.preferred_states_provinces,
+  );
+  const preferredDenominationCodes = validateOptionArray(
+    errors,
+    "preferred_denomination_codes",
+    values.preferred_denomination_codes,
+    DENOMINATION_OPTIONS,
+    "denominations",
+  );
+  const preferredMaritalStatuses = validateOptionArray(
+    errors,
+    "preferred_marital_statuses",
+    values.preferred_marital_statuses,
+    MARITAL_STATUS_OPTIONS,
+    "marital statuses",
+  );
+  const preferredEducationLevels = validateOptionArray(
+    errors,
+    "preferred_education_levels",
+    values.preferred_education_levels,
+    EDUCATION_LEVEL_OPTIONS,
+    "education levels",
+  );
+  const preferredLanguageCodes = validateOptionArray(
+    errors,
+    "preferred_language_codes",
+    values.preferred_language_codes,
+    LANGUAGE_OPTIONS,
+    "languages",
+  );
+  const baptizedPartnerRequirement = validateOptionalChoice(
+    errors,
+    "baptized_partner_requirement",
+    values.baptized_partner_requirement,
+    BAPTIZED_PARTNER_REQUIREMENT_OPTIONS,
+    "a baptism preference",
+  );
+  const relocationExpectation = validateOptionalChoice(
+    errors,
+    "relocation_expectation",
+    values.relocation_expectation,
+    RELOCATION_OPTIONS,
+    "a relocation preference",
+  );
+  const faithExpectations = trimmed(values.faith_expectations);
+  const otherPreferences = trimmed(values.other_preferences);
+
+  validateOptionalText(errors, "faith_expectations", faithExpectations, 1500);
+  validateOptionalText(errors, "other_preferences", otherPreferences, 1500);
+
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+
+  return {
+    ok: true,
+    value: {
+      minimum_age: minimumAge,
+      maximum_age: maximumAge,
+      preferred_country_codes: preferredCountryCodes,
+      preferred_states_provinces: preferredStatesProvinces,
+      preferred_denomination_codes: preferredDenominationCodes,
+      baptized_partner_requirement: baptizedPartnerRequirement,
+      preferred_marital_statuses:
+        preferredMaritalStatuses.length > 0 ? preferredMaritalStatuses : null,
+      preferred_education_levels: preferredEducationLevels,
+      preferred_language_codes: preferredLanguageCodes,
+      relocation_expectation: relocationExpectation,
+      faith_expectations: faithExpectations || null,
+      other_preferences: otherPreferences || null,
     },
   };
 }
