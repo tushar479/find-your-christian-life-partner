@@ -4,10 +4,26 @@ Last updated: November 30, 2026
 
 ## Current Phase
 
-Phase 2 onboarding is implemented, live-tested, fixed, and committed.
+Phases 1, 2, and 3 of member onboarding are implemented, live-tested,
+committed, and pushed to GitHub.
 
-The current onboarding boundary is Education & Career. The overall member
-profile is not complete. Phase 3 onboarding is the next development milestone.
+Phase 1 — Completed  
+Phase 2 — Completed  
+Phase 3 — Completed
+
+All seven onboarding steps are complete:
+
+1. Basic Information
+2. Location & Indian Background
+3. Christian Faith
+4. Church Information
+5. Education & Career
+6. Family & Lifestyle
+7. Partner Preferences
+
+The current onboarding boundary is Partner Preferences. The overall member
+profile is not complete. The next development milestone is the read-only
+Profile Summary / Review.
 
 ---
 
@@ -136,13 +152,63 @@ Education & Career includes highest education level, degree/qualification,
 field of study, occupation category and profession, employment status, mother
 tongue, and other languages.
 
+### Phase 3 Onboarding
+
+- [x] Implemented, live-tested, committed, and pushed Family & Lifestyle
+- [x] Implemented, live-tested, committed, and pushed Partner Preferences
+- [x] Tested child-detail clearing when Has Children is changed to No or Not answered
+- [x] Tested draft saving, reload, and persistence across logout/login
+- [x] Tested Save & Continue, Save & Exit, and immediate display of saved values
+- [x] Tested resume guidance across all seven implemented onboarding steps
+
+Family & Lifestyle includes About me, Christian family background, parents'
+Christian status, number of siblings, general family location, family
+description, family values, willingness to relocate, smoking, alcohol use,
+and children-related fields. Child details are cleared when Has Children is
+changed to No or Not answered. The form does not collect children's names,
+schools, contact details, or other unnecessary third-party information.
+
+Partner Preferences includes preferred minimum and maximum age, countries,
+states/provinces/territories, denominations, baptism preference, marital
+statuses, education levels, languages, relocation expectation, faith
+expectations, and other preferences. Countries are searched by human-readable
+name and stored as ISO alpha-2 codes. State/province/territory preferences use
+free-text tag entry with Enter support, removable chips, normalization, and
+duplicate prevention.
+
+The Preferred Indian Regions UI is intentionally removed. Its existing
+database column is untouched and is no longer collected by the Phase 3 UI.
+MVP location preferences are limited to country and state/province/territory;
+city, district, region, and postal-code preferences are not collected.
+Partner Preferences are private application data and are not part of
+member-facing profile display.
+
+No Phase 3 schema migration was required. Phase 3 uses the deployed
+`public.profiles` and `public.partner_preferences` tables with existing RLS
+and column-level grants. Writes use server-side authenticated identity,
+owner-only database access, normal authenticated Supabase access, RLS, and
+column-level grants. Onboarding does not use a secret/service-role key or
+accept `user_id` from browser form data. No grants or RLS policies were
+weakened.
+
+Phase 3 was live-tested against the hosted Supabase DEV database. Family &
+Lifestyle and Partner Preferences saved and reloaded correctly. The
+simplified country and state/province/territory preference UI was manually
+reviewed and tested.
+
 The live-tested onboarding flow is:
 
 `/onboarding/basic` → `/onboarding/location` → `/onboarding/faith` →
-`/onboarding/church` → `/onboarding/education`
+`/onboarding/church` → `/onboarding/education` → `/onboarding/family` →
+`/onboarding/preferences`
 
-Education is the current onboarding boundary; this does not mean the overall
-member profile is complete.
+Save & Continue, Save & Exit, reload, and logout/login persistence work across
+the implemented onboarding steps. Saved changes remain visible immediately
+after saving. `/onboarding` resumes at the earliest incomplete implemented
+step. When all seven draft-step completeness criteria are met, it currently
+resumes at `/onboarding/preferences` because Profile Summary has not yet been
+implemented. This does not mean the overall member profile is complete,
+approved, submitted, verified, or searchable.
 
 ---
 
@@ -212,9 +278,8 @@ After logout, protected account pages are no longer accessible without signing i
 
 ### Remaining Onboarding
 
-- [ ] Family & Lifestyle
-- [ ] Partner Preferences UI (the `public.partner_preferences` table exists)
-- [ ] Full Profile Summary / Review
+- [ ] Read-only Profile Summary / Review
+- [ ] Final profile submission
 
 ### Phone Verification
 
@@ -238,6 +303,7 @@ After logout, protected account pages are no longer accessible without signing i
 - [ ] Identity verification
 - [ ] Church/pastor verification
 - [ ] Manual admin review
+- [ ] Profile approval
 - [ ] Church-reference verification
 - [ ] Identity-verification strategy
 - [ ] Verification badges
@@ -256,13 +322,14 @@ Government-ID upload is not part of the initial implementation unless separately
 
 ### Matching
 
-- [ ] Member discovery
-- [ ] Search filters
+- [ ] Public/member discovery
+- [ ] Search
 - [ ] Interest requests
 - [ ] Accept/decline interests
 - [ ] Mutual matches
 - [ ] Matching
-- [ ] Blocking and reporting
+- [ ] Blocking
+- [ ] Reporting
 
 ### Communication
 
@@ -293,36 +360,43 @@ Government-ID upload is not part of the initial implementation unless separately
 - [ ] Final Privacy Policy
 - [ ] Final Terms of Service
 - [ ] Final refund policy
-- [ ] Data-retention policy
-- [ ] Final data deletion policy
+- [ ] Data retention/deletion rules
 - [ ] Account-deletion workflow
-- [ ] Consent/version persistence
+- [ ] Terms of Service acceptance persistence
+- [ ] Privacy Policy acceptance persistence
+- [ ] Matrimonial-data consent persistence
 - [ ] Custom SMTP provider
-- [ ] Production authentication email templates
+- [ ] Branded production authentication emails
 - [ ] Production Supabase project
 - [ ] Production deployment
-- [ ] Security testing
+- [ ] Production security testing
 
 ### Database Security Follow-up
 
-- [ ] Dedicated Member A versus Member B cross-account authorization test
+- [ ] Dedicated Member A versus Member B cross-account authorization test (deferred)
 - [ ] Execute the complete Phase A database test suite when a local Docker-based Supabase stack is available
 
 ---
 
 ## Next Development Milestone
 
-### Phase 3: Onboarding
+### Read-only Profile Summary / Review
 
-1. Family & Lifestyle
-2. Partner Preferences
+The next milestone will:
 
-After Phase 3:
+- Combine the seven saved onboarding sections
+- Show member-readable labels instead of raw database codes
+- Calculate and display age instead of exposing date of birth in the summary
+- Clearly distinguish private information
+- Clearly identify Partner Preferences as private
+- Provide Edit links back to each onboarding section
+- Remain read-only
 
-1. Read-only Profile Summary / Review
-2. Account profile-setup card/integration
+Final profile submission is not part of this milestone.
 
-Final profile submission is not the next step.
+After Profile Summary / Review is tested, later milestones will separately
+address phone verification, photos, consent persistence, payment,
+verification/review, final profile submission, and profile approval.
 
 ---
 
