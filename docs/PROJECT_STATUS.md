@@ -1,12 +1,13 @@
 # Project Status
 
-Last updated: November 29, 2026
+Last updated: November 30, 2026
 
 ## Current Phase
 
-Authentication foundation completed.
+Phase 2 onboarding is implemented, live-tested, fixed, and committed.
 
-The project is now moving into the initial application database and member-profile foundation.
+The current onboarding boundary is Education & Career. The overall member
+profile is not complete. Phase 3 onboarding is the next development milestone.
 
 ---
 
@@ -37,6 +38,7 @@ The project is now moving into the initial application database and member-profi
 ### Supabase Development Environment
 
 - [x] Created Supabase development project
+- [x] Connected the hosted Supabase DEV project
 - [x] Installed Supabase CLI
 - [x] Initialized Supabase configuration in the repository
 - [x] Installed `@supabase/supabase-js`
@@ -68,6 +70,79 @@ The project is now moving into the initial application database and member-profi
 - [x] Logout and protected-route behavior tested
 - [x] Authentication implementation passes lint
 - [x] Authentication implementation passes production build
+- [x] Authentication implementation committed to GitHub
+
+### Phase A Member Database Foundation
+
+- [x] Created and committed `supabase/migrations/20261129235617_phase_a_member_foundation.sql`
+- [x] Applied the Phase A migration to the hosted Supabase DEV project
+- [x] Deployed `public.users`
+- [x] Deployed `public.profiles`
+- [x] Deployed `public.private_contacts`
+- [x] Deployed `public.partner_preferences`
+- [x] Enabled Row Level Security on all four application tables
+- [x] Added owner-oriented policies, column-level grants, and protected workflow columns
+- [x] Prevented anonymous access to matrimonial tables
+- [x] Kept the service-role key out of member-facing application code
+- [x] Live-tested the `auth.users` to `public.users` bootstrap trigger
+- [x] Confirmed real signup creates a `public.users` row with `role = member` and `account_status = pending`
+
+The database security test plan exists at
+`supabase/tests/phase_a_member_foundation_test.sql`. The complete database
+test suite has not been executed because a local Docker-based Supabase stack
+is not currently installed.
+
+The dedicated Member A versus Member B cross-account authorization test is
+deferred and must not be treated as completed.
+
+### Phase 1 Onboarding
+
+- [x] Implemented, live-tested, and committed Basic Information
+- [x] Implemented, live-tested, and committed Location & Indian Background
+- [x] Added application-level 18+ validation
+- [x] Added a mobile verification notice; OTP verification is not implemented
+- [x] Reused a human-readable country dropdown while storing ISO alpha-2 codes
+- [x] Tested Save & Continue and Save & Exit
+- [x] Tested draft persistence, logout/login persistence, and reloading saved values
+- [x] Used authenticated server-side ownership with RLS-backed storage
+
+Basic Information includes display first name, date of birth, gender, height,
+marital status, legal first/middle/last names, mobile country code, and mobile
+number.
+
+Location & Indian Background includes country of residence, state/province,
+city, Indian-origin answer, Indian state/region, and Indian city/region of
+origin.
+
+### Phase 2 Onboarding
+
+- [x] Implemented, live-tested, fixed, and committed Christian Faith
+- [x] Implemented, live-tested, fixed, and committed Church Information
+- [x] Implemented, live-tested, fixed, and committed Education & Career
+- [x] Confirmed controlled options display human-readable labels and store normalized database values
+- [x] Fixed Education save/reload issues through live testing, including immediate post-save display
+
+Christian Faith includes Christian faith confirmation, the eligibility
+warning when “No” is selected, denomination and its conditional Other field,
+baptism status, importance of faith, and faith journey.
+
+Church Information includes current church status, exact church name, church
+country/state/city, years at church, attendance frequency, ministry
+involvement, and ministry description. Conditional changes clear stale
+church-specific fields, and the form displays exact church-name privacy
+guidance.
+
+Education & Career includes highest education level, degree/qualification,
+field of study, occupation category and profession, employment status, mother
+tongue, and other languages.
+
+The live-tested onboarding flow is:
+
+`/onboarding/basic` → `/onboarding/location` → `/onboarding/faith` →
+`/onboarding/church` → `/onboarding/education`
+
+Education is the current onboarding boundary; this does not mean the overall
+member profile is complete.
 
 ---
 
@@ -135,42 +210,23 @@ After logout, protected account pages are no longer accessible without signing i
 
 ## Not Yet Implemented
 
-### Member Database
+### Remaining Onboarding
 
-- [ ] `public.users`
-- [ ] `profiles`
-- [ ] `private_contacts`
-- [ ] `partner_preferences`
-- [ ] Reference data
-- [ ] Database constraints
-- [ ] Row Level Security policies
-- [ ] Database authorization tests
-
-### Member Onboarding
-
-- [ ] Personal profile
-- [ ] Location and Indian-origin information
-- [ ] Christian faith profile
-- [ ] Church information
-- [ ] Education and career
-- [ ] Languages
-- [ ] Family background
-- [ ] Lifestyle information
-- [ ] Partner preferences
-- [ ] Profile completion tracking
+- [ ] Family & Lifestyle
+- [ ] Partner Preferences UI (the `public.partner_preferences` table exists)
+- [ ] Full Profile Summary / Review
 
 ### Phone Verification
 
-- [ ] Mobile number collection
-- [ ] Country calling code
-- [ ] Replace free-text mobile calling-code entry with a human-readable country/calling-code selector (e.g. India (+91), Canada (+1), United States (+1), United Kingdom (+44))
 - [ ] OTP provider
 - [ ] Phone verification
 - [ ] Verified-phone status
 
 ### Profile Photos
 
+- [ ] Photo upload UI
 - [ ] Private photo storage
+- [ ] Storage buckets
 - [ ] Primary photo
 - [ ] Additional photos
 - [ ] Photo review
@@ -179,6 +235,8 @@ After logout, protected account pages are no longer accessible without signing i
 ### Verification
 
 - [ ] Profile verification workflow
+- [ ] Identity verification
+- [ ] Church/pastor verification
 - [ ] Manual admin review
 - [ ] Church-reference verification
 - [ ] Identity-verification strategy
@@ -189,7 +247,7 @@ Government-ID upload is not part of the initial implementation unless separately
 ### Payments
 
 - [ ] Payment-provider integration
-- [ ] Registration fee
+- [ ] Registration payment
 - [ ] International pricing
 - [ ] Canadian settlement
 - [ ] Payment records
@@ -203,7 +261,8 @@ Government-ID upload is not part of the initial implementation unless separately
 - [ ] Interest requests
 - [ ] Accept/decline interests
 - [ ] Mutual matches
-- [ ] Blocking
+- [ ] Matching
+- [ ] Blocking and reporting
 
 ### Communication
 
@@ -220,48 +279,50 @@ Government-ID upload is not part of the initial implementation unless separately
 
 ### Administration
 
-- [ ] Admin role
-- [ ] Admin authorization
-- [ ] Admin dashboard
+- [ ] Admin profile review
 - [ ] Profile approval
-- [ ] Photo review
-- [ ] Verification review
-- [ ] Payment review
-- [ ] Report handling
-- [ ] Admin audit trail
+- [ ] Final profile submission
+
+### Counselling
+
+- [ ] Counselling features
 
 ### Legal and Production Readiness
 
+- [ ] Database-level 18+ enforcement
 - [ ] Final Privacy Policy
 - [ ] Final Terms of Service
 - [ ] Final refund policy
 - [ ] Data-retention policy
+- [ ] Final data deletion policy
 - [ ] Account-deletion workflow
+- [ ] Consent/version persistence
 - [ ] Custom SMTP provider
-- [ ] Production email templates
+- [ ] Production authentication email templates
 - [ ] Production Supabase project
 - [ ] Production deployment
 - [ ] Security testing
+
+### Database Security Follow-up
+
+- [ ] Dedicated Member A versus Member B cross-account authorization test
+- [ ] Execute the complete Phase A database test suite when a local Docker-based Supabase stack is available
 
 ---
 
 ## Next Development Milestone
 
-### Phase A: Member Database Foundation
+### Phase 3: Onboarding
 
-The next milestone is to implement the first application database structures:
+1. Family & Lifestyle
+2. Partner Preferences
 
-1. `public.users`
-2. `profiles`
-3. `private_contacts`
-4. `partner_preferences`
-5. Initial reference data
-6. Row Level Security
-7. Database authorization tests
+After Phase 3:
 
-The database must be created through version-controlled Supabase migrations.
+1. Read-only Profile Summary / Review
+2. Account profile-setup card/integration
 
-Member profile UI should not be built until the underlying tables and access policies have been reviewed and tested.
+Final profile submission is not the next step.
 
 ---
 
