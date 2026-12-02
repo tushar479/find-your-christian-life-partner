@@ -7,10 +7,17 @@ Last updated: December 1, 2026
 Phases 1, 2, and 3 of member onboarding and the read-only Profile Summary /
 Review are implemented, live-tested, committed, and pushed to GitHub.
 
+The Phase 4A pre-submission database and security foundation has been
+designed, statically reviewed, and committed. It passed a dry run against
+the hosted Supabase DEV project and has been deployed there. This is a
+database foundation only; profile submission is not operational. The next
+development milestone is **Phase 4B — Phone Verification**.
+
 Phase 1 — Completed  
 Phase 2 — Completed  
 Phase 3 — Completed
 Profile Summary / Review — Completed
+Phase 4A database/security foundation — Deployed to DEV
 
 The seven onboarding data-entry steps are complete:
 
@@ -24,7 +31,7 @@ The seven onboarding data-entry steps are complete:
 
 The read-only Profile Summary / Review is available at
 `/onboarding/review`. The overall member profile has not been submitted for
-review. The next development milestone is **Pre-submission workflow design**.
+review.
 
 ---
 
@@ -111,6 +118,146 @@ is not currently installed.
 
 The dedicated Member A versus Member B cross-account authorization test is
 deferred and must not be treated as completed.
+
+### Phase 4A Pre-submission Database & Security Foundation
+
+- [x] Designed and statically security-reviewed the Phase 4A migrations
+- [x] Committed the migrations and corresponding SQL test plans to GitHub
+- [x] Dry-run the migrations against the linked hosted Supabase DEV project
+- [x] Deployed all four migrations to the hosted Supabase DEV project
+- [x] Deployed the consent, photo, payment/refund, audit, and
+  submission-workflow database foundation
+
+The deployed migrations are:
+
+- `supabase/migrations/20261201213300_phase_4a_phone_consent.sql`
+- `supabase/migrations/20261201213400_phase_4a_photos_storage.sql`
+- `supabase/migrations/20261201213500_phase_4a_payments_audit.sql`
+- `supabase/migrations/20261201213600_phase_4a_submission_workflow.sql`
+
+The corresponding SQL test plans exist:
+
+- `supabase/tests/phase_4a_phone_consent_test.sql`
+- `supabase/tests/phase_4a_photos_storage_test.sql`
+- `supabase/tests/phase_4a_payments_audit_test.sql`
+- `supabase/tests/phase_4a_submission_workflow_test.sql`
+
+The full SQL test suite has not been executed because a local Docker-based
+Supabase environment is not installed. These files are test plans, not
+executed test results.
+
+The migrations added these public tables:
+
+- `public.photos`
+- `public.consent_documents`
+- `public.consent_records`
+- `public.consent_withdrawals`
+- `public.payments`
+- `public.payment_refunds`
+- `public.audit_log`
+
+They also added the private pricing-configuration table
+`private.registration_pricing`. It is intentionally empty. Profile
+submission therefore fails closed with
+`payment_pricing_configuration_unavailable` until a trusted registration
+amount and currency are configured. Do not describe profile submission as
+operational.
+
+#### Phone Verification Foundation
+
+The Phase 4A migration added `phone_e164`, `verified_phone_e164`, and
+`phone_verified_at` to `public.private_contacts`. Current-phone verification
+requires a present phone number, an exact match between the current and
+verified phone values, and a populated verification timestamp. Changing the
+current phone invalidates the previous verification relationship. Members
+cannot directly write the verification fields, and raw OTP codes are not
+stored.
+
+Only the database/security foundation is complete. SMS delivery, OTP
+verification, verification UI, resend/cooldown behavior, phone normalization
+integration, and trusted provider callbacks are not implemented. Sign-in
+continues to use email and password; phone verification is supplemental, not
+the login method.
+
+#### Consent Foundation
+
+The deployed consent model supports versioned documents, one current
+document per consent type, immutable acceptance and withdrawal evidence,
+idempotent active acceptance, and re-acceptance after withdrawal. The consent
+types planned for submission are `terms`, `privacy`,
+`matrimonial_data_processing`, `approved_profile_visibility`, and
+`final_declaration`. Marketing consent is separate and is not required for
+service submission.
+
+The consent concurrency review identified and fixed a duplicate-active-
+acceptance risk before deployment. Final legal wording, document publication
+and versioning, and consent acceptance/withdrawal UI are not implemented.
+
+#### Photos and Private Storage Foundation
+
+The deployed `public.photos` metadata model supports up to five active
+photos, one active primary photo, display order, review status and reviewer
+metadata, a member-facing rejection reason, soft removal, and Storage cleanup
+tracking. The private Supabase Storage bucket `profile-photos` is deployed.
+Its object-path contract is `{user_id}/{photo_id}.webp`; its configured
+maximum file size is 1,310,720 bytes (approximately 1.25 MiB), with a future
+processed-image target of 1 MB or less.
+
+Direct authenticated writes to the final bucket remain disabled until a
+trusted image-processing runtime is selected. No staging bucket exists.
+Photo upload, processing, crop, delivery, replacement/removal, and review UI
+are not implemented.
+
+#### Payment, Audit, and Submission Workflow Foundations
+
+The provider-neutral `public.payments` and `public.payment_refunds` tables
+support multiple attempts, application idempotency keys, provider
+identifiers, payment statuses, individual refund events, partial/full
+refunds, refund-total protection, and disputed-payment handling. The
+submission gate requires one individual registration payment whose net
+amount after successful refunds meets the entire trusted configured price in
+the required currency; separate partial attempts cannot be combined. Members
+cannot directly create trusted paid records, change trusted payment status,
+or create successful refunds.
+
+The append-only `public.audit_log` supports member, admin, and system actors.
+Members cannot read or write it, and audit entries do not contain complete
+profile snapshots.
+
+The deployed workflow foundation provides trusted logic for profile
+submission, admin approval, changes required, rejection, and associated
+audit events. The submission gate checks the required profile fields,
+eligibility, current phone verification, photos, consent, full payment, and
+payment-dispute status. Submission and admin decisions are designed to update
+workflow state and write their audit event atomically. The member submission
+UI and admin review UI do not exist. Because pricing is not configured and
+other required operational pieces are incomplete, profile submission is not
+operational.
+
+The profile workflow is `draft` to `under_review`, then to `approved`,
+`changes_required`, or `rejected`; `changes_required` can return to
+`under_review`, and `approved` can transition to `suspended`. The deployed
+profile-status enum was not changed. Applicant accounts remain
+`account_status = pending` through onboarding, submission, review, and
+changes required. Successful admin approval atomically sets the profile to
+approved, records the approver and approval time, changes the account to
+active, and writes an audit event.
+
+#### Phase 4A Security and Validation Status
+
+The deployed foundation uses RLS and explicit grants on exposed tables,
+protects phone-verification, photo-review, payment/refund, and workflow
+fields, keeps consent history immutable and the audit log append-only, and
+keeps the photo bucket private with direct member final-bucket writes
+disabled. Trusted functions use restricted execution and an empty
+`search_path`; admin authorization uses `public.users.role`. No browser
+service-role use, raw OTP storage, or raw payment credentials are part of the
+design.
+
+Static review and deployment do not replace runtime validation. The complete
+Phase 4A SQL test suite, real two-session concurrency tests, Storage API
+integration tests, Member A versus Member B authorization tests, and
+production security testing remain deferred/not executed.
 
 ### Phase 1 Onboarding
 
@@ -332,48 +479,59 @@ After logout, protected account pages are no longer accessible without signing i
 
 ### Remaining Onboarding
 
-- [ ] Consent/version persistence
-- [ ] Final declaration
-- [ ] Final profile submission
+- [ ] Consent acceptance and withdrawal UI
+- [ ] Final declaration UI
+- [ ] Member profile submission UI
 
 ### Phone Verification
 
-- [ ] OTP provider
-- [ ] Phone verification
-- [ ] Verified-phone status
+- [ ] SMS/OTP provider and delivery
+- [ ] End-to-end phone verification
+- [ ] Verification UI, resend/cooldown UX, and recovery behavior
+- [ ] Trusted provider callback integration
+- [ ] Phone normalization integration
 
 ### Profile Photos
 
 - [ ] Photo upload UI
-- [ ] Private photo storage
-- [ ] Storage buckets
-- [ ] Primary photo
-- [ ] Additional photos
-- [ ] Photo review
-- [ ] Photo approval/rejection
+- [ ] Trusted image-processing runtime
+- [ ] Image cropping, compression, orientation correction, and EXIF/GPS removal
+- [ ] Secure photo delivery
+- [ ] Primary-photo selection and photo replacement/removal UI
+- [ ] Admin photo-review UI
+- [ ] Member-visible approved photos
 
-### Verification
+The private `profile-photos` bucket and photo metadata/security foundation
+are deployed. Direct authenticated uploads to the final bucket remain
+disabled until a trusted processing runtime is selected.
 
-- [ ] Profile verification workflow
+### Member and Identity Verification
+
+- [ ] Email verification indicators
 - [ ] Identity verification
 - [ ] Church/pastor verification
-- [ ] Manual admin review
-- [ ] Profile approval
-- [ ] Church-reference verification
-- [ ] Identity-verification strategy
-- [ ] Verification badges
+- [ ] Member-facing verification indicators
+
+The database workflow foundation for manual profile review and approval is
+deployed; the admin review interface and operational review process are not
+implemented. Church/pastor verification is optional and consent-based.
 
 Government-ID upload is not part of the initial implementation unless separately approved.
 
 ### Payments
 
 - [ ] Payment-provider integration
-- [ ] Registration payment
+- [ ] Hosted checkout and payment UI
+- [ ] Trusted webhook processing
 - [ ] International pricing
 - [ ] Canadian settlement
-- [ ] Payment records
 - [ ] Refund workflow
-- [ ] Payment webhook processing
+- [ ] Production pricing configuration
+- [ ] Legally reviewed refund policy
+
+The payment/refund database foundation is deployed. The trusted pricing
+table is empty, and no payment provider or operational checkout is
+configured.
 
 ### Matching
 
@@ -401,9 +559,9 @@ Government-ID upload is not part of the initial implementation unless separately
 
 ### Administration
 
-- [ ] Admin profile review
-- [ ] Profile approval
-- [ ] Final profile submission
+- [ ] Admin profile-review dashboard
+- [ ] Admin photo-review interface
+- [ ] Member-facing changes-required and rejection experience
 
 ### Counselling
 
@@ -411,17 +569,15 @@ Government-ID upload is not part of the initial implementation unless separately
 
 ### Legal and Production Readiness
 
-- [ ] Database-level 18+ enforcement
+- [ ] Runtime testing of database-level 18+ submission validation
 - [ ] Final Privacy Policy
 - [ ] Final Terms of Service
 - [ ] Final refund policy
 - [ ] Data retention/deletion rules
 - [ ] Account-deletion workflow
-- [ ] Terms of Service acceptance persistence
-- [ ] Privacy Policy acceptance persistence
-- [ ] Matrimonial-data consent persistence
-- [ ] Consent and document-version persistence design
-- [ ] Profile-photo privacy and Storage design
+- [ ] Final matrimonial-data and profile-visibility consent wording
+- [ ] Final declaration wording
+- [ ] Consent acceptance and withdrawal UI
 - [ ] Phone OTP provider and configuration
 - [ ] Payment/refund policy
 - [ ] Custom SMTP provider
@@ -434,39 +590,44 @@ Government-ID upload is not part of the initial implementation unless separately
 ### Database Security Follow-up
 
 - [ ] Dedicated Member A versus Member B cross-account authorization test (deferred)
-- [ ] Execute the complete Phase A database test suite when a local Docker-based Supabase stack is available
+- [ ] Execute the complete Phase A and Phase 4A SQL test suites when a local Docker-based Supabase stack is available
+- [ ] Real two-session concurrency tests
+- [ ] Storage API integration tests
+- [ ] Production security testing
 
-RLS remains enabled on the four Phase A application tables. Owner-oriented
-policies, column-level grants, and the absence of anonymous matrimonial-table
-access remain in place. Browser code does not use the service-role key. The
-`auth.users` to `public.users` bootstrap trigger has been live-tested. The
-dedicated Member A versus Member B authorization test remains deferred.
+RLS remains enabled on the four Phase A application tables and the Phase 4A
+exposed tables. Owner-oriented policies, column-level grants, and the
+absence of anonymous matrimonial-table access remain in place. Browser code
+does not use the service-role key. The `auth.users` to `public.users`
+bootstrap trigger has been live-tested. Phase 4A static review and DEV
+deployment do not replace the deferred runtime tests listed above.
 
 ---
 
 ## Next Development Milestone
 
-### Pre-submission workflow design
+### Phase 4B — Phone Verification
 
-The next milestone is to design—not implement—the workflow:
+Before implementation, Phase 4B must design and decide:
 
-`Profile Summary` → `Phone Verification` → `Profile Photos` →
-`Terms / Privacy / Consent` → `Registration Payment` →
-`Final Declaration` → `Submit for Review` → `Admin Review`
+- SMS/OTP provider and operating model
+- E.164 normalization library/strategy
+- Country-specific SMS limitations
+- Resend cooldown and verification-attempt controls
+- Error and recovery behavior
+- Trusted server/provider callback flow
+- Current-phone change and verification-invalidation behavior
+- Member-facing verification UI
+- Operational cost considerations
 
-Before implementation begins, the design must define:
+Do not mark any Phase 4B item as implemented. Phone-verification database
+fields and trusted write protections are already deployed as part of Phase
+4A; Phase 4B is the end-to-end verification feature.
 
-- Step sequencing and the conditions to move between steps
-- Required database additions
-- Required external providers
-- Privacy and security rules
-- Failure and retry behavior
-- Payment and refund behavior
-- Profile-status transitions
-
-Profile Summary is the existing starting point; each subsequent workflow
-step remains unimplemented. This milestone is design only. Final profile
-submission remains incomplete.
+Phase 4C — Profile Photo Upload and Processing follows Phase 4B. It must
+select a trusted processing runtime and implement compression to 1 MB or
+less, EXIF/GPS removal, orientation correction, WebP output, private Storage
+upload, primary-photo selection, and photo replacement/removal behavior.
 
 ---
 
