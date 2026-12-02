@@ -1,17 +1,18 @@
 # Project Status
 
-Last updated: November 30, 2026
+Last updated: December 1, 2026
 
 ## Current Phase
 
-Phases 1, 2, and 3 of member onboarding are implemented, live-tested,
-committed, and pushed to GitHub.
+Phases 1, 2, and 3 of member onboarding and the read-only Profile Summary /
+Review are implemented, live-tested, committed, and pushed to GitHub.
 
 Phase 1 — Completed  
 Phase 2 — Completed  
 Phase 3 — Completed
+Profile Summary / Review — Completed
 
-All seven onboarding steps are complete:
+The seven onboarding data-entry steps are complete:
 
 1. Basic Information
 2. Location & Indian Background
@@ -21,9 +22,9 @@ All seven onboarding steps are complete:
 6. Family & Lifestyle
 7. Partner Preferences
 
-The current onboarding boundary is Partner Preferences. The overall member
-profile is not complete. The next development milestone is the read-only
-Profile Summary / Review.
+The read-only Profile Summary / Review is available at
+`/onboarding/review`. The overall member profile has not been submitted for
+review. The next development milestone is **Pre-submission workflow design**.
 
 ---
 
@@ -200,15 +201,68 @@ The live-tested onboarding flow is:
 
 `/onboarding/basic` → `/onboarding/location` → `/onboarding/faith` →
 `/onboarding/church` → `/onboarding/education` → `/onboarding/family` →
-`/onboarding/preferences`
+`/onboarding/preferences` → `/onboarding/review`
 
 Save & Continue, Save & Exit, reload, and logout/login persistence work across
 the implemented onboarding steps. Saved changes remain visible immediately
 after saving. `/onboarding` resumes at the earliest incomplete implemented
 step. When all seven draft-step completeness criteria are met, it currently
-resumes at `/onboarding/preferences` because Profile Summary has not yet been
-implemented. This does not mean the overall member profile is complete,
-approved, submitted, verified, or searchable.
+resumes at `/onboarding/review`. Preferences Save & Continue also leads to
+Review. The completeness messages remain exactly:
+
+- `All profile sections have saved information.`
+- `Some sections still need saved information.`
+
+These messages describe draft information only. They do not mean the overall
+member profile is complete, approved, submitted, verified, or searchable.
+
+### Read-only Profile Summary / Review
+
+- [x] Implemented, live-tested, committed, and pushed `/onboarding/review`
+- [x] Requires authenticated, email-confirmed access through the existing
+  onboarding layout and server-side access checks
+- [x] Reads only the signed-in member's own `public.profiles`,
+  `public.private_contacts`, and `public.partner_preferences` rows
+- [x] Uses the authenticated Supabase server client with RLS active; does not
+  use service-role access or perform database mutations
+- [x] Presents seven read-only cards:
+  - Basic Information: display name, calculated age, gender, height, marital
+    status, private legal name, and private mobile number
+  - Location & Background: human-readable country, state/province, city, and
+    applicable Indian-origin information
+  - Christian Faith: Christian identification, denomination, baptism status,
+    importance of faith, and faith journey
+  - Church Information: church status, owner-visible exact church name with
+    privacy label, general location, years attending, attendance frequency,
+    ministry involvement, and description
+  - Education & Career: education, qualification, field of study, occupation,
+    employment status, mother tongue, and other languages
+  - Family & Lifestyle: about me, family background and location, parents,
+    siblings, family description and values, relocation, lifestyle, and
+    applicable children information
+  - Private partner preferences: age range, countries, states/provinces/
+    territories, denominations, baptism, marital status, education,
+    languages, relocation, faith expectations, and other preferences
+- [x] Displays calculated age without displaying or returning the exact date
+  of birth
+- [x] Translates stored option codes and country codes to human-readable
+  labels; displays arrays as readable lists
+- [x] Marks the mobile number **Private** and **Not verified**, and states
+  “Phone verification has not yet been completed.”
+- [x] Shows the member's exact church name only on their own Review page and
+  marks it **Private before matching**
+- [x] Separates and marks Partner Preferences **Private**, explaining that
+  they are not displayed as part of the member profile
+- [x] Does not display preferred Indian regions, database IDs, auth UUID,
+  `profile_status`, `role`, `account_status`, `approved_by`, approval
+  timestamps, or session/token information
+- [x] Provides fixed Edit links to the corresponding onboarding steps;
+  Review is not represented as Step 8 of 8
+- [x] Production build passed with the Review route included
+
+The page states, “Your profile has not been submitted for review yet.” It has
+no Submit Profile, Pay, Verify, Publish, or Approve action and does not imply
+that a profile is submitted, approved, verified, searchable, or published.
 
 ---
 
@@ -278,7 +332,8 @@ After logout, protected account pages are no longer accessible without signing i
 
 ### Remaining Onboarding
 
-- [ ] Read-only Profile Summary / Review
+- [ ] Consent/version persistence
+- [ ] Final declaration
 - [ ] Final profile submission
 
 ### Phone Verification
@@ -365,8 +420,13 @@ Government-ID upload is not part of the initial implementation unless separately
 - [ ] Terms of Service acceptance persistence
 - [ ] Privacy Policy acceptance persistence
 - [ ] Matrimonial-data consent persistence
+- [ ] Consent and document-version persistence design
+- [ ] Profile-photo privacy and Storage design
+- [ ] Phone OTP provider and configuration
+- [ ] Payment/refund policy
 - [ ] Custom SMTP provider
 - [ ] Branded production authentication emails
+- [ ] Data retention/deletion policy
 - [ ] Production Supabase project
 - [ ] Production deployment
 - [ ] Production security testing
@@ -376,27 +436,37 @@ Government-ID upload is not part of the initial implementation unless separately
 - [ ] Dedicated Member A versus Member B cross-account authorization test (deferred)
 - [ ] Execute the complete Phase A database test suite when a local Docker-based Supabase stack is available
 
+RLS remains enabled on the four Phase A application tables. Owner-oriented
+policies, column-level grants, and the absence of anonymous matrimonial-table
+access remain in place. Browser code does not use the service-role key. The
+`auth.users` to `public.users` bootstrap trigger has been live-tested. The
+dedicated Member A versus Member B authorization test remains deferred.
+
 ---
 
 ## Next Development Milestone
 
-### Read-only Profile Summary / Review
+### Pre-submission workflow design
 
-The next milestone will:
+The next milestone is to design—not implement—the workflow:
 
-- Combine the seven saved onboarding sections
-- Show member-readable labels instead of raw database codes
-- Calculate and display age instead of exposing date of birth in the summary
-- Clearly distinguish private information
-- Clearly identify Partner Preferences as private
-- Provide Edit links back to each onboarding section
-- Remain read-only
+`Profile Summary` → `Phone Verification` → `Profile Photos` →
+`Terms / Privacy / Consent` → `Registration Payment` →
+`Final Declaration` → `Submit for Review` → `Admin Review`
 
-Final profile submission is not part of this milestone.
+Before implementation begins, the design must define:
 
-After Profile Summary / Review is tested, later milestones will separately
-address phone verification, photos, consent persistence, payment,
-verification/review, final profile submission, and profile approval.
+- Step sequencing and the conditions to move between steps
+- Required database additions
+- Required external providers
+- Privacy and security rules
+- Failure and retry behavior
+- Payment and refund behavior
+- Profile-status transitions
+
+Profile Summary is the existing starting point; each subsequent workflow
+step remains unimplemented. This milestone is design only. Final profile
+submission remains incomplete.
 
 ---
 
