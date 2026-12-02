@@ -559,12 +559,14 @@ export async function savePreferencesAction(
   if (getString(formData, "intent") === "exit") {
     redirect("/account");
   }
+  if (getString(formData, "intent") === "continue") {
+    redirect("/onboarding/review");
+  }
 
   const value = validation.value;
   return {
     status: "success",
-    message:
-      "Partner preferences saved.\nThe profile summary will be available in the next development phase.",
+    message: "Partner preferences saved.",
     savedPreferencesValues: {
       minimum_age: value.minimum_age === null ? "" : String(value.minimum_age),
       maximum_age: value.maximum_age === null ? "" : String(value.maximum_age),

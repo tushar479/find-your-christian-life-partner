@@ -11,6 +11,7 @@ import {
 export default function OnboardingProgress() {
   const pathname = usePathname();
   const currentSlug = pathname.split("/").filter(Boolean).at(-1);
+  const isProfileSummary = pathname === "/onboarding/review";
   const currentIndex = Math.max(
     0,
     ONBOARDING_STEPS.findIndex((step) => step.slug === currentSlug),
@@ -23,29 +24,35 @@ export default function OnboardingProgress() {
       aria-label="Profile setup progress"
       className="mt-8 rounded-2xl border border-[#e8e4dc] bg-white p-4 shadow-sm sm:p-6"
     >
-      <div className="mb-4 flex items-baseline justify-between gap-3 sm:hidden">
-        <p className="text-sm font-medium text-[#18314f]">
-          Step {currentIndex + 1} of {ONBOARDING_STEPS.length}
-        </p>
-        <p className="text-right text-sm text-slate-600">{currentStep.label}</p>
-      </div>
-      <div
-        aria-label={`Step ${currentIndex + 1} of ${ONBOARDING_STEPS.length}`}
-        aria-valuemax={ONBOARDING_STEPS.length}
-        aria-valuemin={1}
-        aria-valuenow={currentIndex + 1}
-        className="mb-5 h-2 overflow-hidden rounded-full bg-[#ece9e2] sm:hidden"
-        role="progressbar"
-      >
-        <div
-          className="h-full rounded-full bg-[#18314f] transition-[width]"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      {!isProfileSummary && (
+        <>
+          <div className="mb-4 flex items-baseline justify-between gap-3 sm:hidden">
+            <p className="text-sm font-medium text-[#18314f]">
+              Step {currentIndex + 1} of {ONBOARDING_STEPS.length}
+            </p>
+            <p className="text-right text-sm text-slate-600">
+              {currentStep.label}
+            </p>
+          </div>
+          <div
+            aria-label={`Step ${currentIndex + 1} of ${ONBOARDING_STEPS.length}`}
+            aria-valuemax={ONBOARDING_STEPS.length}
+            aria-valuemin={1}
+            aria-valuenow={currentIndex + 1}
+            className="mb-5 h-2 overflow-hidden rounded-full bg-[#ece9e2] sm:hidden"
+            role="progressbar"
+          >
+            <div
+              className="h-full rounded-full bg-[#18314f] transition-[width]"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        </>
+      )}
 
       <ol className="hidden grid-cols-7 gap-2 sm:grid">
         {ONBOARDING_STEPS.map((step, index) => {
-          const isCurrent = index === currentIndex;
+          const isCurrent = !isProfileSummary && index === currentIndex;
           const isImplemented = isImplementedOnboardingStep(step.slug);
           const itemClass = isCurrent
             ? "border-[#18314f] bg-[#f1f4f7] text-[#18314f]"
@@ -99,6 +106,14 @@ export default function OnboardingProgress() {
           );
         })}
       </ol>
+      {isProfileSummary && (
+        <p
+          aria-current="page"
+          className="mt-1 rounded-xl border border-[#c8a562] bg-[#fbf8f0] px-3 py-2.5 text-sm font-semibold text-[#18314f] sm:mt-4"
+        >
+          Profile Summary
+        </p>
+      )}
     </nav>
   );
 }

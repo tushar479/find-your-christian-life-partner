@@ -2,6 +2,26 @@ import "server-only";
 
 import type { createClient } from "@/lib/supabase/server";
 import {
+  ALCOHOL_USE_OPTIONS,
+  ATTENDANCE_FREQUENCY_OPTIONS,
+  BAPTIZED_PARTNER_REQUIREMENT_OPTIONS,
+  CHURCH_ATTENDANCE_STATUS_OPTIONS,
+  CHILDREN_LIVING_WITH_MEMBER_OPTIONS,
+  DENOMINATION_OPTIONS,
+  EDUCATION_LEVEL_OPTIONS,
+  EMPLOYMENT_STATUS_OPTIONS,
+  FAITH_IMPORTANCE_OPTIONS,
+  GENDER_OPTIONS,
+  LANGUAGE_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
+  OCCUPATION_CATEGORY_OPTIONS,
+  RELOCATION_OPTIONS,
+  SMOKING_OPTIONS,
+  getCountryOptions,
+  getOptionLabel,
+  type OnboardingOption,
+} from "@/lib/onboarding/options";
+import {
   EMPTY_BASIC_FORM,
   EMPTY_CHURCH_FORM,
   EMPTY_EDUCATION_FORM,
@@ -43,8 +63,93 @@ export type DraftLoadResult<T> =
   | { ok: true; values: T }
   | { ok: false };
 
+export type ProfileReviewData = {
+  basic: {
+    displayName: string | null;
+    age: number | null;
+    gender: string | null;
+    height: string | null;
+    maritalStatus: string | null;
+    legalName: string | null;
+    mobileNumber: string | null;
+  };
+  location: {
+    country: string | null;
+    stateProvince: string | null;
+    city: string | null;
+    isIndianOrigin: string;
+    familyOriginState: string | null;
+    familyOriginCity: string | null;
+  };
+  faith: {
+    identifiesAsChristian: string;
+    denomination: string | null;
+    baptized: string;
+    faithImportance: string | null;
+    faithJourney: string | null;
+  };
+  church: {
+    currentStatus: string | null;
+    isAttending: boolean;
+    name: string | null;
+    country: string | null;
+    stateProvince: string | null;
+    city: string | null;
+    yearsAttending: string | null;
+    attendanceFrequency: string | null;
+    ministryInvolvement: string;
+    ministryDescription: string | null;
+  };
+  education: {
+    highestEducation: string | null;
+    qualification: string | null;
+    fieldOfStudy: string | null;
+    occupationCategory: string | null;
+    occupation: string | null;
+    employmentStatus: string | null;
+    motherTongue: string | null;
+    otherLanguages: string | null;
+  };
+  family: {
+    aboutMe: string | null;
+    christianBackground: string | null;
+    parentsChristian: string;
+    siblings: string | null;
+    location: string | null;
+    description: string | null;
+    values: string | null;
+    willingToRelocate: string | null;
+    smoking: string | null;
+    alcoholUse: string | null;
+    hasChildren: string;
+    numberOfChildren: string | null;
+    childrenLivingWithMember: string | null;
+  };
+  preferences: {
+    ageRange: string;
+    countries: string;
+    states: string;
+    denominations: string;
+    baptizedRequirement: string;
+    maritalStatuses: string;
+    educationLevels: string;
+    languages: string;
+    relocationExpectation: string;
+    faithExpectations: string | null;
+    otherPreferences: string | null;
+  };
+};
+
+const PROFILE_REVIEW_COLUMNS =
+  "display_first_name,date_of_birth,gender,height_cm,marital_status,country_code,state_province,city,is_of_indian_origin,indian_state_or_region,indian_city_or_region_of_origin,christian_faith_confirmed,denomination_code,denomination_other,baptized,faith_importance,faith_journey,church_attendance_status,church_name,church_country_code,church_state_province,church_city,years_at_church,attendance_frequency,ministry_involvement,ministry_description,education_level,education_details,field_of_study,occupation_category,occupation_title,employment_status,mother_tongue_code,languages,about_me,christian_family_background,parents_christian,number_of_siblings,family_location,family_description,family_values,willing_to_relocate,smoking,alcohol_use,has_children,number_of_children,children_living_with_member";
+
 function asString(value: unknown) {
   return typeof value === "string" ? value : "";
+}
+
+function asNullableText(value: unknown) {
+  const text = asString(value).trim();
+  return text || null;
 }
 
 function asNumberString(value: unknown) {
@@ -61,8 +166,337 @@ function asStringArray(value: unknown) {
     : [];
 }
 
+function optionLabel(
+  options: readonly OnboardingOption[],
+  value: unknown,
+): string | null {
+  const code = asNullableText(value);
+  return code ? getOptionLabel(options, code) : null;
+}
+
+function optionLabels(
+  options: readonly OnboardingOption[],
+  values: unknown,
+): string | null {
+  const codes = asStringArray(values);
+  return codes.length
+    ? codes.map((code) => getOptionLabel(options, code)).join(", ")
+    : null;
+}
+
+function booleanLabel(value: unknown) {
+  if (typeof value !== "boolean") {
+    return "Not answered";
+  }
+  return value ? "Yes" : "No";
+}
+
+function calculateAge(dateOfBirth: string | null) {
+  if (!dateOfBirth || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
+    return null;
+  }
+
+  const [year, month, day] = dateOfBirth.split("-").map(Number);
+  const today = new Date();
+  const todayYear = today.getUTCFullYear();
+  const todayMonth = today.getUTCMonth() + 1;
+  const todayDay = today.getUTCDate();
+  const birthday = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    year < 1900 ||
+    year > todayYear ||
+    birthday.getUTCFullYear() !== year ||
+    birthday.getUTCMonth() + 1 !== month ||
+    birthday.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  let age = todayYear - year;
+  if (todayMonth < month || (todayMonth === month && todayDay < day)) {
+    age -= 1;
+  }
+
+  return age >= 0 ? age : null;
+}
+
 function logReadError(table: EditableTable, code: string) {
   console.error("Unable to load onboarding draft.", { table, code });
+}
+
+export async function loadProfileReviewData(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<DraftLoadResult<ProfileReviewData>> {
+  const [profileResult, contactResult, preferencesResult] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select(PROFILE_REVIEW_COLUMNS)
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase
+      .from("private_contacts")
+      .select(
+        "legal_first_name,legal_middle_name,legal_last_name,phone_country_code,phone_number",
+      )
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase
+      .from("partner_preferences")
+      .select(
+        "minimum_age,maximum_age,preferred_country_codes,preferred_states_provinces,preferred_denomination_codes,baptized_partner_requirement,preferred_marital_statuses,preferred_education_levels,preferred_language_codes,relocation_expectation,faith_expectations,other_preferences",
+      )
+      .eq("user_id", userId)
+      .maybeSingle(),
+  ]);
+
+  if (profileResult.error) {
+    logReadError("profiles", profileResult.error.code);
+    return { ok: false };
+  }
+  if (contactResult.error) {
+    logReadError("private_contacts", contactResult.error.code);
+    return { ok: false };
+  }
+  if (preferencesResult.error) {
+    logReadError("partner_preferences", preferencesResult.error.code);
+    return { ok: false };
+  }
+
+  const profile = profileResult.data;
+  const contact = contactResult.data;
+  const preferences = preferencesResult.data;
+  const countryLabels = new Map<string, string>(
+    getCountryOptions().map(({ value, label }) => [value, label]),
+  );
+  const countryLabel = (value: unknown) => {
+    const code = asNullableText(value);
+    return code ? countryLabels.get(code) ?? "Not available" : null;
+  };
+  const legalName = [
+    contact?.legal_first_name,
+    contact?.legal_middle_name,
+    contact?.legal_last_name,
+  ]
+    .map(asNullableText)
+    .filter((name): name is string => name !== null)
+    .join(" ");
+  const churchStatusCode = asString(profile?.church_attendance_status);
+  const isAttendingChurch = churchStatusCode === "yes";
+  const motherTongueCode = asString(profile?.mother_tongue_code);
+  const otherLanguageCodes = asStringArray(profile?.languages).filter(
+    (language) => language !== motherTongueCode,
+  );
+  const hasChildren = profile?.has_children === true;
+  const minimumAge = preferences?.minimum_age;
+  const maximumAge = preferences?.maximum_age;
+  const hasValidAgeRange =
+    typeof minimumAge === "number" &&
+    typeof maximumAge === "number" &&
+    Number.isInteger(minimumAge) &&
+    Number.isInteger(maximumAge) &&
+    minimumAge >= 18 &&
+    maximumAge <= 100 &&
+    minimumAge <= maximumAge;
+  const hasNoAgePreference = minimumAge == null && maximumAge == null;
+  const preferredStates = asStringArray(
+    preferences?.preferred_states_provinces,
+  )
+    .map((state) => state.trim())
+    .filter(Boolean);
+  const preferredCountries = asStringArray(
+    preferences?.preferred_country_codes,
+  )
+    .map((code) => countryLabel(code) ?? "Not available")
+    .join(", ");
+
+  return {
+    ok: true,
+    values: {
+      basic: {
+        displayName: asNullableText(profile?.display_first_name),
+        age: calculateAge(profile?.date_of_birth ?? null),
+        gender: optionLabel(GENDER_OPTIONS, profile?.gender),
+        height:
+          typeof profile?.height_cm === "number"
+            ? `${profile.height_cm} cm`
+            : null,
+        maritalStatus: optionLabel(
+          MARITAL_STATUS_OPTIONS,
+          profile?.marital_status,
+        ),
+        legalName: legalName || null,
+        mobileNumber: asNullableText(contact?.phone_number)
+          ? [
+              asNullableText(contact?.phone_country_code),
+              asNullableText(contact?.phone_number),
+            ]
+              .filter((value): value is string => value !== null)
+              .join(" ")
+          : null,
+      },
+      location: {
+        country: countryLabel(profile?.country_code),
+        stateProvince: asNullableText(profile?.state_province),
+        city: asNullableText(profile?.city),
+        isIndianOrigin: booleanLabel(profile?.is_of_indian_origin),
+        familyOriginState:
+          profile?.is_of_indian_origin === true
+            ? asNullableText(profile.indian_state_or_region)
+            : null,
+        familyOriginCity:
+          profile?.is_of_indian_origin === true
+            ? asNullableText(profile.indian_city_or_region_of_origin)
+            : null,
+      },
+      faith: {
+        identifiesAsChristian: booleanLabel(
+          profile?.christian_faith_confirmed,
+        ),
+        denomination:
+          profile?.denomination_code === "other"
+            ? asNullableText(profile.denomination_other) ?? "Other"
+            : optionLabel(DENOMINATION_OPTIONS, profile?.denomination_code),
+        baptized: booleanLabel(profile?.baptized),
+        faithImportance: optionLabel(
+          FAITH_IMPORTANCE_OPTIONS,
+          profile?.faith_importance,
+        ),
+        faithJourney: asNullableText(profile?.faith_journey),
+      },
+      church: {
+        currentStatus: optionLabel(
+          CHURCH_ATTENDANCE_STATUS_OPTIONS,
+          profile?.church_attendance_status,
+        ),
+        isAttending: isAttendingChurch,
+        name: isAttendingChurch
+          ? asNullableText(profile?.church_name)
+          : null,
+        country: isAttendingChurch
+          ? countryLabel(profile?.church_country_code)
+          : null,
+        stateProvince: isAttendingChurch
+          ? asNullableText(profile?.church_state_province)
+          : null,
+        city: isAttendingChurch
+          ? asNullableText(profile?.church_city)
+          : null,
+        yearsAttending:
+          isAttendingChurch && typeof profile?.years_at_church === "number"
+            ? String(profile.years_at_church)
+            : null,
+        attendanceFrequency:
+          isAttendingChurch &&
+          profile?.attendance_frequency !== "looking_for_church"
+            ? optionLabel(
+                ATTENDANCE_FREQUENCY_OPTIONS,
+                profile?.attendance_frequency,
+              )
+            : null,
+        ministryInvolvement: isAttendingChurch
+          ? booleanLabel(profile?.ministry_involvement)
+          : "Not answered",
+        ministryDescription:
+          isAttendingChurch && profile?.ministry_involvement === true
+            ? asNullableText(profile?.ministry_description)
+            : null,
+      },
+      education: {
+        highestEducation: optionLabel(
+          EDUCATION_LEVEL_OPTIONS,
+          profile?.education_level,
+        ),
+        qualification: asNullableText(profile?.education_details),
+        fieldOfStudy: asNullableText(profile?.field_of_study),
+        occupationCategory: optionLabel(
+          OCCUPATION_CATEGORY_OPTIONS,
+          profile?.occupation_category,
+        ),
+        occupation: asNullableText(profile?.occupation_title),
+        employmentStatus: optionLabel(
+          EMPLOYMENT_STATUS_OPTIONS,
+          profile?.employment_status,
+        ),
+        motherTongue: optionLabel(LANGUAGE_OPTIONS, motherTongueCode),
+        otherLanguages: optionLabels(LANGUAGE_OPTIONS, otherLanguageCodes),
+      },
+      family: {
+        aboutMe: asNullableText(profile?.about_me),
+        christianBackground: asNullableText(
+          profile?.christian_family_background,
+        ),
+        parentsChristian: booleanLabel(profile?.parents_christian),
+        siblings:
+          typeof profile?.number_of_siblings === "number"
+            ? String(profile.number_of_siblings)
+            : null,
+        location: asNullableText(profile?.family_location),
+        description: asNullableText(profile?.family_description),
+        values: asNullableText(profile?.family_values),
+        willingToRelocate: optionLabel(
+          RELOCATION_OPTIONS,
+          profile?.willing_to_relocate,
+        ),
+        smoking: optionLabel(SMOKING_OPTIONS, profile?.smoking),
+        alcoholUse: optionLabel(ALCOHOL_USE_OPTIONS, profile?.alcohol_use),
+        hasChildren: booleanLabel(profile?.has_children),
+        numberOfChildren:
+          hasChildren && typeof profile?.number_of_children === "number"
+            ? String(profile.number_of_children)
+            : null,
+        childrenLivingWithMember:
+          hasChildren && profile?.children_living_with_member
+            ? optionLabel(
+                CHILDREN_LIVING_WITH_MEMBER_OPTIONS,
+                profile.children_living_with_member,
+              )
+            : null,
+      },
+      preferences: {
+        ageRange: hasNoAgePreference
+          ? "No age preference"
+          : hasValidAgeRange
+            ? `${minimumAge} to ${maximumAge}`
+            : "Not available",
+        countries: preferredCountries || "No preference",
+        states: preferredStates.length
+          ? preferredStates.join(", ")
+          : "No preference",
+        denominations:
+          optionLabels(
+            DENOMINATION_OPTIONS,
+            preferences?.preferred_denomination_codes,
+          ) ?? "No preference",
+        baptizedRequirement:
+          optionLabel(
+            BAPTIZED_PARTNER_REQUIREMENT_OPTIONS,
+            preferences?.baptized_partner_requirement,
+          ) ?? "No preference",
+        maritalStatuses:
+          optionLabels(
+            MARITAL_STATUS_OPTIONS,
+            preferences?.preferred_marital_statuses,
+          ) ?? "No preference",
+        educationLevels:
+          optionLabels(
+            EDUCATION_LEVEL_OPTIONS,
+            preferences?.preferred_education_levels,
+          ) ?? "No preference",
+        languages:
+          optionLabels(
+            LANGUAGE_OPTIONS,
+            preferences?.preferred_language_codes,
+          ) ?? "No preference",
+        relocationExpectation:
+          optionLabel(RELOCATION_OPTIONS, preferences?.relocation_expectation) ??
+          "No preference",
+        faithExpectations: asNullableText(preferences?.faith_expectations),
+        otherPreferences: asNullableText(preferences?.other_preferences),
+      },
+    },
+  };
 }
 
 export async function loadBasicDraft(
@@ -473,7 +907,7 @@ export async function getResumeDestination(
     return { ok: true, values: "/onboarding/preferences" };
   }
 
-  return { ok: true, values: "/onboarding/preferences" };
+  return { ok: true, values: "/onboarding/review" };
 }
 
 function logWriteError(table: EditableTable, code: string) {

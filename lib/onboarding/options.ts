@@ -13,6 +13,11 @@ export const YES_NO_OPTIONS = [
   { value: "false", label: "No" },
 ] as const satisfies readonly OnboardingOption[];
 
+export const GENDER_OPTIONS = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+] as const satisfies readonly OnboardingOption[];
+
 export const DENOMINATION_OPTIONS = [
   { value: "catholic", label: "Catholic" },
   { value: "pentecostal", label: "Pentecostal" },
@@ -157,11 +162,20 @@ export const LANGUAGE_OPTIONS = [
   { value: "other", label: "Other" },
 ] as const satisfies readonly OnboardingOption[];
 
+export function getOptionLabel(
+  options: readonly OnboardingOption[],
+  value: string,
+) {
+  return (
+    options.find((option) => option.value === value)?.label ?? "Not available"
+  );
+}
+
 export function getCountryOptions() {
   const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 
   return SUPPORTED_COUNTRY_CODES.map((value) => ({
     value,
-    label: countryNames.of(value) ?? value,
+    label: countryNames.of(value) ?? "Not available",
   })).sort((left, right) => left.label.localeCompare(right.label, "en"));
 }

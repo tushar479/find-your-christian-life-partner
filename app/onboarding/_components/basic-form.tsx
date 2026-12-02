@@ -14,16 +14,14 @@ import {
   type BasicFormValues,
   validateBasicForm,
 } from "@/lib/onboarding/validation";
-import { MARITAL_STATUS_OPTIONS } from "@/lib/onboarding/options";
+import {
+  GENDER_OPTIONS,
+  MARITAL_STATUS_OPTIONS,
+} from "@/lib/onboarding/options";
 
 type BasicFormProps = {
   initialValues: BasicFormValues;
 };
-
-const GENDER_OPTIONS = [
-  { value: "male", label: "Male" },
-  { value: "female", label: "Female" },
-];
 
 export default function BasicForm({ initialValues }: BasicFormProps) {
   const [values, setValues] = useState(initialValues);
