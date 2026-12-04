@@ -1,4 +1,5 @@
 import { isSupportedCountryCode } from "@/lib/onboarding/country-codes";
+import { isSupportedPhoneCountry } from "@/lib/phone/countries";
 import {
   ATTENDANCE_FREQUENCY_OPTIONS,
   ALCOHOL_USE_OPTIONS,
@@ -26,7 +27,7 @@ export interface BasicFormValues {
   gender: string;
   height_cm: string;
   marital_status: string;
-  phone_country_code: string;
+  phone_country_iso: string;
   phone_number: string;
 }
 
@@ -114,8 +115,6 @@ export interface BasicContactFields {
   legal_first_name: string | null;
   legal_middle_name: string | null;
   legal_last_name: string | null;
-  phone_country_code: string | null;
-  phone_number: string | null;
 }
 
 export interface LocationProfileFields {
@@ -247,7 +246,7 @@ export const EMPTY_BASIC_FORM: BasicFormValues = {
   gender: "",
   height_cm: "",
   marital_status: "",
-  phone_country_code: "",
+  phone_country_iso: "",
   phone_number: "",
 };
 
@@ -579,19 +578,18 @@ export function validateBasicForm(
     errors.marital_status = "Choose a listed marital status.";
   }
 
-  const phoneCountryCode = trimmed(values.phone_country_code);
+  const phoneCountryIso = trimmed(values.phone_country_iso).toUpperCase();
   const phoneInput = trimmed(values.phone_number);
   const phoneNumber = phoneInput.replace(/[\s()-]/g, "");
 
-  if (Boolean(phoneCountryCode) !== Boolean(phoneInput)) {
-    errors.phone_number =
-      "Enter both the mobile country code and number, or leave both blank.";
-  } else if (phoneCountryCode && !/^\+[1-9][0-9]{0,2}$/.test(phoneCountryCode)) {
-    errors.phone_country_code = "Use a country calling code such as +1 or +91.";
+  if (phoneCountryIso && !isSupportedPhoneCountry(phoneCountryIso)) {
+    errors.phone_country_iso = "Choose a supported country.";
+  } else if (phoneCountryIso && !phoneInput) {
+    errors.phone_number = "Enter a mobile number for the selected country.";
   }
 
-  if (phoneInput && !/^[0-9]{4,14}$/.test(phoneNumber)) {
-    errors.phone_number = "Use 4 to 14 digits for the mobile number.";
+  if (phoneInput && !/^[0-9]{4,15}$/.test(phoneNumber)) {
+    errors.phone_number = "Use only 4 to 15 digits for the mobile number.";
   }
 
   if (Object.keys(errors).length > 0) {
@@ -612,8 +610,6 @@ export function validateBasicForm(
         legal_first_name: optionalText(values.legal_first_name),
         legal_middle_name: optionalText(values.legal_middle_name),
         legal_last_name: optionalText(values.legal_last_name),
-        phone_country_code: phoneCountryCode || null,
-        phone_number: phoneNumber || null,
       },
     },
   };

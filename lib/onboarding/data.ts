@@ -238,7 +238,7 @@ export async function loadProfileReviewData(
     supabase
       .from("private_contacts")
       .select(
-        "legal_first_name,legal_middle_name,legal_last_name,phone_country_code,phone_number",
+        "legal_first_name,legal_middle_name,legal_last_name,phone_country_iso,phone_country_code,phone_number",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -512,7 +512,7 @@ export async function loadBasicDraft(
     supabase
       .from("private_contacts")
       .select(
-        "legal_first_name,legal_middle_name,legal_last_name,phone_country_code,phone_number",
+        "legal_first_name,legal_middle_name,legal_last_name,phone_country_iso,phone_country_code,phone_number",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -542,7 +542,7 @@ export async function loadBasicDraft(
       gender: asString(profile?.gender),
       height_cm: asNumberString(profile?.height_cm),
       marital_status: asString(profile?.marital_status),
-      phone_country_code: asString(contact?.phone_country_code),
+      phone_country_iso: asString(contact?.phone_country_iso),
       phone_number: asString(contact?.phone_number),
     },
   };
@@ -820,7 +820,7 @@ export async function getResumeDestination(
       basic.gender &&
       basic.height_cm &&
       basic.marital_status &&
-      basic.phone_country_code &&
+      basic.phone_country_iso &&
       basic.phone_number,
   );
 

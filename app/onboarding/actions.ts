@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getOnboardingAccess } from "@/lib/onboarding/auth";
 import { saveOwnStepFields } from "@/lib/onboarding/data";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  normalizeInternationalPhone,
+  type NormalizedPhone,
+} from "@/lib/phone/normalization";
 import {
   validateBasicForm,
   validateChurchForm,
@@ -66,7 +71,7 @@ function getBasicFormValues(formData: FormData): BasicFormValues {
     gender: getString(formData, "gender"),
     height_cm: getString(formData, "height_cm"),
     marital_status: getString(formData, "marital_status"),
-    phone_country_code: getString(formData, "phone_country_code"),
+    phone_country_iso: getString(formData, "phone_country_iso"),
     phone_number: getString(formData, "phone_number"),
   };
 }
@@ -225,6 +230,91 @@ export async function saveBasicAction(
     };
   }
 
+  const phoneForm = getBasicFormValues(formData);
+  const phoneAction = getString(formData, "phone_action");
+  if (phoneAction && phoneAction !== "remove") {
+    return {
+      status: "error",
+      message: "Review the mobile contact details and try again.",
+    };
+  }
+
+  const { data: existingContact, error: contactReadError } = await access.supabase
+    .from("private_contacts")
+    .select(
+      "phone_country_iso,phone_country_code,phone_number,phone_e164",
+    )
+    .eq("user_id", access.userId)
+    .maybeSingle();
+  if (contactReadError) {
+    console.error("Unable to read current phone contact.", {
+      errorCode: contactReadError.code,
+    });
+    return { status: "error", message: SAVE_FAILURE_MESSAGE };
+  }
+
+  let phoneOperation:
+    | { operation: "set"; value: NormalizedPhone }
+    | { operation: "clear" }
+    | null = null;
+  const requestedCountry = phoneForm.phone_country_iso.trim().toUpperCase();
+  const requestedNumber = phoneForm.phone_number.replace(/[\s()-]/g, "").trim();
+  const currentNumber = existingContact?.phone_number ?? null;
+
+  if (phoneAction === "remove") {
+    if (requestedCountry || requestedNumber) {
+      return {
+        status: "error",
+        message: "Clear the mobile fields before removing the number.",
+      };
+    }
+    phoneOperation = { operation: "clear" };
+  } else if (requestedCountry && requestedNumber) {
+    const normalizedPhone = normalizeInternationalPhone(
+      requestedCountry,
+      phoneForm.phone_number,
+    );
+    if (!normalizedPhone.ok) {
+      return {
+        status: "error",
+        message: "Review the highlighted phone fields and try again.",
+        fieldErrors: normalizedPhone.errors,
+      };
+    }
+
+    const currentPhoneIsSame =
+      existingContact?.phone_country_iso === normalizedPhone.value.phone_country_iso &&
+      existingContact?.phone_country_code === normalizedPhone.value.phone_country_code &&
+      existingContact?.phone_number === normalizedPhone.value.phone_number &&
+      existingContact?.phone_e164 === normalizedPhone.value.phone_e164;
+    if (!currentPhoneIsSame) {
+      phoneOperation = { operation: "set", value: normalizedPhone.value };
+    }
+  } else if (requestedNumber && !requestedCountry) {
+    const unchangedLegacyPhone =
+      existingContact?.phone_country_iso === null &&
+      currentNumber !== null &&
+      requestedNumber === currentNumber;
+    if (!unchangedLegacyPhone) {
+      return {
+        status: "error",
+        message: "Choose a mobile country before changing the number.",
+        fieldErrors: {
+          phone_country_iso: "Choose a mobile country.",
+        },
+      };
+    }
+  }
+
+  const admin = phoneOperation ? createAdminClient() : null;
+  if (admin && !admin.ok) {
+    console.error("Trusted phone update is not configured.");
+    return {
+      status: "error",
+      message: "We couldn't securely save your mobile number. Please try again later.",
+    };
+  }
+
   const profileSaved = await saveOwnStepFields(
     access.supabase,
     "profiles",
@@ -243,6 +333,28 @@ export async function saveBasicAction(
   );
   if (!contactSaved) {
     return { status: "error", message: SAVE_FAILURE_MESSAGE };
+  }
+
+  if (phoneOperation && admin?.ok) {
+    const phoneValues =
+      phoneOperation.operation === "set" ? phoneOperation.value : null;
+    const { error: phoneError } = await admin.client.rpc(
+      "update_member_phone",
+      {
+        p_user_id: access.userId,
+        p_operation: phoneOperation.operation,
+        p_country_iso: phoneValues?.phone_country_iso ?? null,
+        p_country_code: phoneValues?.phone_country_code ?? null,
+        p_phone_number: phoneValues?.phone_number ?? null,
+        p_phone_e164: phoneValues?.phone_e164 ?? null,
+      },
+    );
+    if (phoneError) {
+      console.error("Unable to save trusted phone update.", {
+        errorCode: phoneError.code,
+      });
+      return { status: "error", message: SAVE_FAILURE_MESSAGE };
+    }
   }
 
   refreshOnboardingPages();

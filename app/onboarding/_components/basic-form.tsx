@@ -18,6 +18,7 @@ import {
   GENDER_OPTIONS,
   MARITAL_STATUS_OPTIONS,
 } from "@/lib/onboarding/options";
+import { getPhoneCountryCallingCode, PHONE_COUNTRY_OPTIONS } from "@/lib/phone/countries";
 
 type BasicFormProps = {
   initialValues: BasicFormValues;
@@ -28,12 +29,19 @@ export default function BasicForm({ initialValues }: BasicFormProps) {
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const [editedFields, setEditedFields] = useState<string[]>([]);
   const [editedSinceSave, setEditedSinceSave] = useState(false);
+  const [phoneRemovalRequested, setPhoneRemovalRequested] = useState(false);
   const [state, formAction, pending] = useActionState(
     saveBasicAction,
     INITIAL_ACTION_STATE,
   );
 
+  const callingCode =
+    getPhoneCountryCallingCode(values.phone_country_iso) ?? "";
+
   function updateField(name: keyof BasicFormValues, value: string) {
+    if (name === "phone_country_iso" || name === "phone_number") {
+      setPhoneRemovalRequested(false);
+    }
     setValues((current) => ({ ...current, [name]: value }));
     setClientErrors((current) => {
       const next = { ...current };
@@ -47,6 +55,19 @@ export default function BasicForm({ initialValues }: BasicFormProps) {
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    if (
+      initialValues.phone_number &&
+      !values.phone_number.trim() &&
+      !phoneRemovalRequested
+    ) {
+      event.preventDefault();
+      setClientErrors((current) => ({
+        ...current,
+        phone_number: "Use Remove mobile number to intentionally clear it.",
+      }));
+      return;
+    }
+
     const validation = validateBasicForm(values);
     if (!validation.ok) {
       event.preventDefault();
@@ -68,6 +89,9 @@ export default function BasicForm({ initialValues }: BasicFormProps) {
   return (
     <FormCard labelledBy="basic-form-heading">
       <form action={formAction} className="space-y-6" onSubmit={handleSubmit}>
+        {phoneRemovalRequested && (
+          <input name="phone_action" type="hidden" value="remove" />
+        )}
         <div>
           <h2
             className="text-xl font-semibold text-[#18314f]"
@@ -172,18 +196,29 @@ export default function BasicForm({ initialValues }: BasicFormProps) {
               profile can be submitted.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-[minmax(9rem,0.65fr)_minmax(0,1.35fr)]">
-            <TextField
-              autoComplete="tel-country-code"
-              error={fieldErrors.phone_country_code}
-              hint="Include the + sign."
-              label="Country code"
-              maxLength={4}
-              name="phone_country_code"
-              onChange={(value) => updateField("phone_country_code", value)}
-              type="tel"
-              value={values.phone_country_code}
+          <div className="grid gap-4 sm:grid-cols-[minmax(12rem,1fr)_8rem_minmax(0,1.35fr)]">
+            <SelectField
+              autoComplete="tel-country"
+              error={fieldErrors.phone_country_iso}
+              label="Mobile country"
+              name="phone_country_iso"
+              onChange={(value) => updateField("phone_country_iso", value)}
+              options={PHONE_COUNTRY_OPTIONS}
+              placeholder="Choose a country"
+              value={values.phone_country_iso}
             />
+            <div>
+              <label className="block text-sm font-medium text-slate-800">
+                Calling code
+              </label>
+              <input
+                aria-label="Calling code"
+                className="mt-1.5 block min-h-11 w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2.5 text-base text-slate-700"
+                readOnly
+                tabIndex={-1}
+                value={callingCode}
+              />
+            </div>
             <TextField
               autoComplete="tel-national"
               error={fieldErrors.phone_number}
@@ -197,6 +232,29 @@ export default function BasicForm({ initialValues }: BasicFormProps) {
               value={values.phone_number}
             />
           </div>
+          {values.phone_number && (
+            <button
+              className="text-sm font-medium text-red-800 underline underline-offset-2 hover:text-red-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+              onClick={() => {
+                setPhoneRemovalRequested(true);
+                setValues((current) => ({
+                  ...current,
+                  phone_country_iso: "",
+                  phone_number: "",
+                }));
+                setClientErrors((current) => {
+                  const next = { ...current };
+                  delete next.phone_country_iso;
+                  delete next.phone_number;
+                  return next;
+                });
+                setEditedSinceSave(true);
+              }}
+              type="button"
+            >
+              Remove mobile number
+            </button>
+          )}
         </section>
 
         <ActionFeedback
