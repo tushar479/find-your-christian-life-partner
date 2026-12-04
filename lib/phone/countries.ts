@@ -2,7 +2,8 @@ import {
   getCountryCallingCode,
   type CountryCode,
 } from "libphonenumber-js";
-import { getCountryOptions } from "@/lib/onboarding/options";
+import { SUPPORTED_COUNTRY_CODES } from "@/lib/onboarding/country-codes";
+import { PHONE_COUNTRY_NAMES } from "@/lib/phone/country-names";
 
 export type PhoneCountryOption = {
   value: string;
@@ -19,11 +20,17 @@ function getCallingCode(countryIso: string) {
 }
 
 export const PHONE_COUNTRY_OPTIONS: readonly PhoneCountryOption[] =
-  getCountryOptions().flatMap((option) => {
-    const callingCode = getCallingCode(option.value);
-    return callingCode
-      ? [{ ...option, label: `${option.label} (${callingCode})`, callingCode }]
+  SUPPORTED_COUNTRY_CODES.flatMap((value) => {
+    const name = PHONE_COUNTRY_NAMES[value];
+    const callingCode = getCallingCode(value);
+    return name && callingCode
+      ? [{ value, label: `${name} (${callingCode})`, callingCode }]
       : [];
+  }).sort((left, right) => {
+    if (left.label === right.label) {
+      return left.value < right.value ? -1 : left.value > right.value ? 1 : 0;
+    }
+    return left.label < right.label ? -1 : 1;
   });
 
 const phoneCountryByIso = new Map(

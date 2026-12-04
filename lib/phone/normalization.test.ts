@@ -70,3 +70,10 @@ test("filters residence regions unsupported for phone numbers", () => {
     false,
   );
 });
+
+test("uses a fixed phone-country label independent of runtime locale data", () => {
+  const falklandIslands = PHONE_COUNTRY_OPTIONS.find(
+    (country) => country.value === "FK",
+  );
+  assert.equal(falklandIslands?.label, "Falkland Islands (+500)");
+});

@@ -338,7 +338,7 @@ export async function saveBasicAction(
   if (phoneOperation && admin?.ok) {
     const phoneValues =
       phoneOperation.operation === "set" ? phoneOperation.value : null;
-    const { error: phoneError } = await admin.client.rpc(
+    const phoneResult = await admin.client.rpc(
       "update_member_phone",
       {
         p_user_id: access.userId,
@@ -349,9 +349,29 @@ export async function saveBasicAction(
         p_phone_e164: phoneValues?.phone_e164 ?? null,
       },
     );
+    const phoneError = phoneResult.error;
     if (phoneError) {
+      const errorCode =
+        typeof phoneError.code === "string" &&
+        /^(?:[0-9]{5}|PGRST[0-9]{3})$/.test(phoneError.code)
+          ? phoneError.code
+          : null;
+      const failureStage = "phone_rpc";
+      const errorCategory = errorCode
+        ? errorCode.startsWith("PGRST")
+          ? "postgrest"
+          : "database"
+        : phoneResult.status === 401 || phoneResult.status === 403
+          ? "authorization"
+          : phoneResult.status >= 400
+            ? "http"
+            : "unknown";
+
       console.error("Unable to save trusted phone update.", {
-        errorCode: phoneError.code,
+        failureStage,
+        status: phoneResult.status,
+        errorCode,
+        errorCategory,
       });
       return { status: "error", message: SAVE_FAILURE_MESSAGE };
     }
