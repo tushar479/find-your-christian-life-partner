@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:phone-normalization": "tsx --test lib/phone/normalization.test.ts"
+    "test:phone-normalization": "tsx --test lib/phone/normalization.test.ts",
+    "test:photo-processing": "tsx --test lib/photos/processing.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -15,7 +16,8 @@
     "libphonenumber-js": "^1.13.18",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
