@@ -135,12 +135,77 @@ test("maps provider rate limits and unsupported destinations safely", async () =
 
   assert.deepEqual(
     await limitedProvider.startVerification(phoneE164),
-    { ok: false, category: "rate_limited" },
+    {
+      ok: false,
+      category: "rate_limited",
+      httpStatus: 429,
+      twilioErrorCode: 60203,
+    },
   );
   assert.deepEqual(
     await unsupportedProvider.startVerification(phoneE164),
-    { ok: false, category: "unsupported_destination" },
+    {
+      ok: false,
+      category: "unsupported_destination",
+      httpStatus: 403,
+      twilioErrorCode: 60205,
+    },
   );
+});
+
+test("includes only safe diagnostics for Twilio HTTP failures", async () => {
+  const cases = [
+    {
+      status: 401,
+      payload: { code: 20003, message: "private response details" },
+      expected: {
+        ok: false,
+        category: "unavailable",
+        httpStatus: 401,
+        twilioErrorCode: 20003,
+      },
+    },
+    {
+      status: 403,
+      payload: { message: "private response details" },
+      expected: {
+        ok: false,
+        category: "unavailable",
+        httpStatus: 403,
+      },
+    },
+    {
+      status: 400,
+      payload: { code: 60205, message: "private response details" },
+      expected: {
+        ok: false,
+        category: "unsupported_destination",
+        httpStatus: 400,
+        twilioErrorCode: 60205,
+      },
+    },
+    {
+      status: 429,
+      payload: { code: 20429, message: "private response details" },
+      expected: {
+        ok: false,
+        category: "rate_limited",
+        httpStatus: 429,
+        twilioErrorCode: 20429,
+      },
+    },
+  ] as const;
+
+  for (const { status, payload, expected } of cases) {
+    const provider = createTwilioVerifyProvider(
+      config,
+      fakeFetch(response(payload, status)).fetchImpl,
+    );
+    const result = await provider.startVerification(phoneE164);
+
+    assert.deepEqual(result, expected);
+    assert.equal(JSON.stringify(result).includes("private response details"), false);
+  }
 });
 
 test("rejects malformed provider responses without returning their contents", async () => {
@@ -151,7 +216,7 @@ test("rejects malformed provider responses without returning their contents", as
   );
   const invalidJsonFetch: typeof fetch = async () =>
     new Response("{", {
-      status: 200,
+      status: 400,
       headers: { "Content-Type": "application/json" },
     });
   const invalidJsonProvider = createTwilioVerifyProvider(
@@ -165,7 +230,7 @@ test("rejects malformed provider responses without returning their contents", as
   );
   assert.deepEqual(
     await invalidJsonProvider.startVerification(phoneE164),
-    { ok: false, category: "invalid_response" },
+    { ok: false, category: "invalid_response", httpStatus: 400 },
   );
 });
 

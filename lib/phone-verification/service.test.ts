@@ -91,7 +91,12 @@ function createHarness(options: HarnessOptions = {}) {
     record: [] as Array<[string, string, string, string]>,
     starts: [] as string[],
     checks: [] as Array<[string, string]>,
-    logs: [] as Array<{ failureStage: string; category: string }>,
+    logs: [] as Array<{
+      failureStage: string;
+      category: string;
+      httpStatus?: number;
+      twilioErrorCode?: number;
+    }>,
   };
 
   const policy: PhoneVerificationPolicy = {
@@ -381,6 +386,37 @@ test("provider timeouts and malformed responses do not retry or refund sends", a
   assert.equal(timeout.calls.attach.length, 0);
   assert.equal(malformed.calls.reserve.length, 1);
   assert.equal(malformed.calls.attach.length, 0);
+});
+
+test("provider HTTP diagnostics are logged but not returned to the caller", async () => {
+  const harness = createHarness({
+    provider: {
+      async startVerification() {
+        return {
+          ok: false,
+          category: "unavailable",
+          httpStatus: 401,
+          twilioErrorCode: 20003,
+        };
+      },
+    },
+  });
+
+  const result = await harness.service.requestPhoneVerification(
+    authenticatedAccess,
+  );
+
+  assert.deepEqual(result, { ok: false, code: "unavailable" });
+  assert.deepEqual(harness.calls.logs, [
+    {
+      failureStage: "provider_start",
+      category: "unavailable",
+      httpStatus: 401,
+      twilioErrorCode: 20003,
+    },
+  ]);
+  assert.equal("httpStatus" in result, false);
+  assert.equal("twilioErrorCode" in result, false);
 });
 
 test("provider SID attachment retries only the same database operation", async () => {

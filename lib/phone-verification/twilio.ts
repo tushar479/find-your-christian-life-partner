@@ -66,22 +66,33 @@ function isExpectedNetworkFailure(error: unknown): boolean {
 
 function providerFailure(
   category: ProviderFailureCategory,
+  diagnostics?: { httpStatus?: number; twilioErrorCode?: number },
 ): ProviderStartResult {
-  return { ok: false, category };
+  return {
+    ok: false,
+    category,
+    ...(diagnostics?.httpStatus !== undefined
+      ? { httpStatus: diagnostics.httpStatus }
+      : {}),
+    ...(diagnostics?.twilioErrorCode !== undefined
+      ? { twilioErrorCode: diagnostics.twilioErrorCode }
+      : {}),
+  };
+}
+
+function readTwilioErrorCode(payload: unknown): number | undefined {
+  return isRecord(payload) &&
+    typeof payload.code === "number" &&
+    Number.isSafeInteger(payload.code)
+    ? payload.code
+    : undefined;
 }
 
 function mapHttpFailure(
   status: number,
-  payload: unknown,
+  providerCode: number | undefined,
   operation: "start" | "check",
 ): ProviderFailureCategory | "expired" {
-  const providerCode =
-    isRecord(payload) &&
-    typeof payload.code === "number" &&
-    Number.isInteger(payload.code)
-      ? payload.code
-      : null;
-
   if (providerCode === 60205) {
     return "unsupported_destination";
   }
@@ -159,6 +170,8 @@ export function createTwilioVerifyProvider(
     | {
         ok: false;
         category: ProviderFailureCategory | "expired";
+        httpStatus?: number;
+        twilioErrorCode?: number;
       }
   > {
     let response: Response;
@@ -185,18 +198,33 @@ export function createTwilioVerifyProvider(
       payload = await response.json();
     } catch (error) {
       if (error instanceof SyntaxError) {
-        return { ok: false, category: "invalid_response" };
+        return {
+          ok: false,
+          category: "invalid_response",
+          httpStatus: response.status,
+        };
       }
       if (isExpectedNetworkFailure(error)) {
-        return { ok: false, category: "unavailable" };
+        return {
+          ok: false,
+          category: "unavailable",
+          httpStatus: response.status,
+        };
       }
       throw error;
     }
 
     if (!response.ok) {
+      const twilioErrorCode = readTwilioErrorCode(payload);
       return {
         ok: false,
-        category: mapHttpFailure(response.status, payload, operation),
+        category: mapHttpFailure(
+          response.status,
+          twilioErrorCode,
+          operation,
+        ),
+        httpStatus: response.status,
+        ...(twilioErrorCode !== undefined ? { twilioErrorCode } : {}),
       };
     }
 
@@ -217,6 +245,7 @@ export function createTwilioVerifyProvider(
       if (!result.ok) {
         return providerFailure(
           result.category === "expired" ? "invalid_response" : result.category,
+          result,
         );
       }
 

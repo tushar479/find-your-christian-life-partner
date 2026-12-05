@@ -20,7 +20,12 @@ export type ProviderFailureCategory =
 
 export type ProviderStartResult =
   | { ok: true; providerVerificationId: string }
-  | { ok: false; category: ProviderFailureCategory };
+  | {
+      ok: false;
+      category: ProviderFailureCategory;
+      httpStatus?: number;
+      twilioErrorCode?: number;
+    };
 
 export type ProviderCheckResult =
   | { ok: true; status: "approved" | "incorrect_code" | "expired" }
@@ -110,6 +115,8 @@ export interface PhoneVerificationServiceDependencies {
   logFailure(event: {
     failureStage: FailureStage;
     category: SafeFailureCategory;
+    httpStatus?: number;
+    twilioErrorCode?: number;
   }): void;
 }
 
@@ -249,8 +256,31 @@ function logFailure(
   dependencies: PhoneVerificationServiceDependencies,
   failureStage: FailureStage,
   category: SafeFailureCategory,
+  diagnostics?: { httpStatus?: number; twilioErrorCode?: number },
 ) {
-  dependencies.logFailure({ failureStage, category });
+  const event: {
+    failureStage: FailureStage;
+    category: SafeFailureCategory;
+    httpStatus?: number;
+    twilioErrorCode?: number;
+  } = { failureStage, category };
+
+  if (
+    typeof diagnostics?.httpStatus === "number" &&
+    Number.isInteger(diagnostics.httpStatus) &&
+    diagnostics.httpStatus >= 100 &&
+    diagnostics.httpStatus <= 599
+  ) {
+    event.httpStatus = diagnostics.httpStatus;
+  }
+  if (
+    typeof diagnostics?.twilioErrorCode === "number" &&
+    Number.isSafeInteger(diagnostics.twilioErrorCode)
+  ) {
+    event.twilioErrorCode = diagnostics.twilioErrorCode;
+  }
+
+  dependencies.logFailure(event);
 }
 
 export function createPhoneVerificationService(
@@ -349,7 +379,12 @@ export function createPhoneVerificationService(
       reservation.phoneE164,
     );
     if (!startResult.ok) {
-      logFailure(dependencies, "provider_start", startResult.category);
+      logFailure(
+        dependencies,
+        "provider_start",
+        startResult.category,
+        startResult,
+      );
       return { ok: false, code: startResult.category };
     }
     if (!/^VE[0-9a-fA-F]{32}$/.test(startResult.providerVerificationId)) {
