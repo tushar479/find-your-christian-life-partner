@@ -10,14 +10,18 @@ Review are implemented, live-tested, committed, and pushed to GitHub.
 The Phase 4A pre-submission database and security foundation has been
 designed, statically reviewed, and committed. It passed a dry run against
 the hosted Supabase DEV project and has been deployed there. This is a
-database foundation only; profile submission is not operational. The next
-development milestone is **Phase 4B — Phone Verification**.
+database foundation only; profile submission is not operational. Phase 4B —
+Phone Verification is complete and live-tested in the hosted Supabase DEV
+project. The next development milestone is **Phase 4C — Profile Photo Upload
+and Processing**.
 
 Phase 1 — Completed  
 Phase 2 — Completed  
 Phase 3 — Completed
 Profile Summary / Review — Completed
 Phase 4A database/security foundation — Deployed to DEV
+Phase 4B phone verification — **COMPLETED AND LIVE-TESTED IN SUPABASE DEV**
+Phase 4C profile photo upload and processing — Not implemented
 
 The seven onboarding data-entry steps are complete:
 
@@ -173,11 +177,11 @@ current phone invalidates the previous verification relationship. Members
 cannot directly write the verification fields, and raw OTP codes are not
 stored.
 
-Only the database/security foundation is complete. SMS delivery, OTP
-verification, verification UI, resend/cooldown behavior, phone normalization
-integration, and trusted provider callbacks are not implemented. Sign-in
-continues to use email and password; phone verification is supplemental, not
-the login method.
+At the end of Phase 4A, only the database/security foundation was complete;
+SMS delivery, OTP verification, verification UI, resend/cooldown behavior,
+and phone normalization integration had not yet been implemented. These
+capabilities were delivered in Phase 4B. Supabase Auth continues to use email
+and password; phone verification is supplemental, not the login method.
 
 #### Consent Foundation
 
@@ -259,12 +263,95 @@ Phase 4A SQL test suite, real two-session concurrency tests, Storage API
 integration tests, Member A versus Member B authorization tests, and
 production security testing remain deferred/not executed.
 
+### Phase 4B Phone Verification
+
+**Status: COMPLETED AND LIVE-TESTED IN SUPABASE DEV**
+
+Completed subphases:
+
+- [x] Phase 4B-1: International phone normalization and secure phone updates
+- [x] Phase 4B-2A: OTP challenge database and security foundation
+- [x] Phase 4B-2B: Twilio Verify server integration
+- [x] Phase 4B-3: Member-facing phone verification UI
+- [x] Phase 4B-4: Controlled end-to-end Twilio OTP testing in DEV
+
+Implemented functionality:
+
+- International phone validation using `libphonenumber-js`
+- ISO phone-country selection and E.164 normalization
+- Atomic phone updates and phone-change verification invalidation
+- Private OTP challenge management, send-rate tracking, resend cooldown,
+  and verification-attempt limits
+- Trusted phone-verification recording and Twilio Verify SMS integration
+- Six-digit OTP flow at `/verification/phone`, including masked phone
+  display, send, verify, resend, verified-success state, change-mobile
+  navigation, and return to Profile Summary
+
+Supabase Auth remains email/password-based. Phone verification is
+supplementary verification and does not imply identity verification, profile
+approval, or matching eligibility.
+
+Live DEV testing successfully covered:
+
+- Phone normalization, phone saving, phone changes, and phone removal
+- Country persistence after logout/login and Basic Information regression
+- Twilio trial SMS delivery and Twilio trial OTP verification
+- Application-level SMS delivery and OTP verification
+- Mobile-number verified success screen and verified-phone database
+  persistence
+
+The final database checks confirmed:
+
+```text
+verified_phone_e164 = phone_e164
+AND
+phone_verified_at IS NOT NULL
+```
+
+No actual phone numbers are recorded here.
+
+Twilio DEV configuration:
+
+- Twilio Full Access account configured with a dedicated Christian Life
+  Partner DEV Verify Service
+- Six-digit OTP and SMS verification channel
+- Fraud Guard enabled with Standard protection level
+- Primary Compliance Profile approved
+- Server-only API credentials and a DEV recipient allowlist
+- Auto-Recharge disabled
+
+Security controls include private challenge tables, RLS and restricted
+grants, service-role-only trusted verification RPCs, server-derived
+authenticated member identity, no raw OTP storage, and no provider
+credentials in browser code. Application logs do not include full phone
+numbers. Send and attempt limits are database-controlled; phone changes
+invalidate outstanding challenges; successful verification recording is
+transactional and writes an audit event.
+
+After live testing, the application verification switches were restored to
+disabled:
+
+```text
+PHONE_VERIFICATION_SEND_ENABLED=false
+PHONE_VERIFICATION_CHECK_ENABLED=false
+```
+
+Validation passed for phone normalization tests, mocked Twilio provider
+tests, phone-verification service tests, lint, production build, and
+end-to-end DEV OTP verification. The complete SQL security/concurrency suite
+has **not** been executed.
+
+DEV functionality is complete; production readiness is pending. Remaining
+Phase 4B production work is listed under Phone Verification in
+**Not Yet Implemented**.
+
 ### Phase 1 Onboarding
 
 - [x] Implemented, live-tested, and committed Basic Information
 - [x] Implemented, live-tested, and committed Location & Indian Background
 - [x] Added application-level 18+ validation
-- [x] Added a mobile verification notice; OTP verification is not implemented
+- [x] Added the original mobile verification notice; it was superseded by
+  Phase 4B OTP verification
 - [x] Reused a human-readable country dropdown while storing ISO alpha-2 codes
 - [x] Tested Save & Continue and Save & Exit
 - [x] Tested draft persistence, logout/login persistence, and reloading saved values
@@ -394,8 +481,8 @@ member profile is complete, approved, submitted, verified, or searchable.
   of birth
 - [x] Translates stored option codes and country codes to human-readable
   labels; displays arrays as readable lists
-- [x] Marks the mobile number **Private** and **Not verified**, and states
-  “Phone verification has not yet been completed.”
+- [x] Marks the mobile number **Private**; phone verification is managed
+  separately through `/verification/phone`
 - [x] Shows the member's exact church name only on their own Review page and
   marks it **Private before matching**
 - [x] Separates and marks Partner Preferences **Private**, explaining that
@@ -483,13 +570,16 @@ After logout, protected account pages are no longer accessible without signing i
 - [ ] Final declaration UI
 - [ ] Member profile submission UI
 
-### Phone Verification
+### Phone Verification — Production Readiness
 
-- [ ] SMS/OTP provider and delivery
-- [ ] End-to-end phone verification
-- [ ] Verification UI, resend/cooldown UX, and recovery behavior
-- [ ] Trusted provider callback integration
-- [ ] Phone normalization integration
+- [ ] Complete SQL security and concurrency testing
+- [ ] Validate India and other international SMS delivery
+- [ ] Finalize country-specific telecom compliance
+- [ ] Configure production Twilio credentials
+- [ ] Configure production fraud monitoring
+- [ ] Establish SMS spending alerts and operational budgets
+- [ ] Define OTP challenge retention and cleanup
+- [ ] Complete production security testing
 
 ### Profile Photos
 
@@ -510,7 +600,7 @@ disabled until a trusted processing runtime is selected.
 - [ ] Email verification indicators
 - [ ] Identity verification
 - [ ] Church/pastor verification
-- [ ] Member-facing verification indicators
+- [ ] Profile-level identity and church/pastor verification indicators
 
 The database workflow foundation for manual profile review and approval is
 deployed; the admin review interface and operational review process are not
@@ -578,7 +668,6 @@ configured.
 - [ ] Final matrimonial-data and profile-visibility consent wording
 - [ ] Final declaration wording
 - [ ] Consent acceptance and withdrawal UI
-- [ ] Phone OTP provider and configuration
 - [ ] Payment/refund policy
 - [ ] Custom SMTP provider
 - [ ] Branded production authentication emails
@@ -590,7 +679,7 @@ configured.
 ### Database Security Follow-up
 
 - [ ] Dedicated Member A versus Member B cross-account authorization test (deferred)
-- [ ] Execute the complete Phase A and Phase 4A SQL test suites when a local Docker-based Supabase stack is available
+- [ ] Execute the complete Phase A, Phase 4A, and Phase 4B SQL test suites when a local Docker-based Supabase stack is available
 - [ ] Real two-session concurrency tests
 - [ ] Storage API integration tests
 - [ ] Production security testing
@@ -599,35 +688,29 @@ RLS remains enabled on the four Phase A application tables and the Phase 4A
 exposed tables. Owner-oriented policies, column-level grants, and the
 absence of anonymous matrimonial-table access remain in place. Browser code
 does not use the service-role key. The `auth.users` to `public.users`
-bootstrap trigger has been live-tested. Phase 4A static review and DEV
-deployment do not replace the deferred runtime tests listed above.
+bootstrap trigger has been live-tested. Phase 4A and Phase 4B static review
+and DEV deployment do not replace the deferred runtime tests listed above.
 
 ---
 
 ## Next Development Milestone
 
-### Phase 4B — Phone Verification
+### Phase 4C — Profile Photo Upload and Processing
 
-Before implementation, Phase 4B must design and decide:
+**Status: NOT IMPLEMENTED**
 
-- SMS/OTP provider and operating model
-- E.164 normalization library/strategy
-- Country-specific SMS limitations
-- Resend cooldown and verification-attempt controls
-- Error and recovery behavior
-- Trusted server/provider callback flow
-- Current-phone change and verification-invalidation behavior
-- Member-facing verification UI
-- Operational cost considerations
+Planned work:
 
-Do not mark any Phase 4B item as implemented. Phone-verification database
-fields and trusted write protections are already deployed as part of Phase
-4A; Phase 4B is the end-to-end verification feature.
-
-Phase 4C — Profile Photo Upload and Processing follows Phase 4B. It must
-select a trusted processing runtime and implement compression to 1 MB or
-less, EXIF/GPS removal, orientation correction, WebP output, private Storage
-upload, primary-photo selection, and photo replacement/removal behavior.
+- Select a trusted image-processing runtime
+- Validate JPEG, PNG, and WebP source images
+- Correct image orientation
+- Convert images to WebP
+- Compress processed images to a target size of 1 MB or less
+- Remove EXIF/GPS metadata
+- Integrate uploads with private Supabase Storage
+- Implement primary-photo selection
+- Implement photo replacement and removal
+- Integrate with photo review
 
 ---
 
