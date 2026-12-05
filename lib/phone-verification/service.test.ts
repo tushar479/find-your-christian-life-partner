@@ -204,6 +204,19 @@ test("the disabled send switch prevents reservation and provider access", async 
   assert.equal(harness.calls.starts.length, 0);
 });
 
+test("send is disabled when checking is disabled", async () => {
+  const harness = createHarness({
+    policy: { sendEnabled: true, checkEnabled: false },
+  });
+
+  assert.deepEqual(
+    await harness.service.requestPhoneVerification(authenticatedAccess),
+    { ok: false, code: "disabled" },
+  );
+  assert.equal(harness.calls.reserve.length, 0);
+  assert.equal(harness.calls.starts.length, 0);
+});
+
 test("missing provider configuration fails before consuming send quota", async () => {
   const harness = createHarness({ provider: null });
 

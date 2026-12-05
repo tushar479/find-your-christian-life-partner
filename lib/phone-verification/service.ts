@@ -266,10 +266,14 @@ export function createPhoneVerificationService(
     }
 
     const policy = dependencies.getPolicy();
-    if (!policy.sendPolicyValid || policy.environment === null) {
+    if (
+      !policy.sendPolicyValid ||
+      !policy.checkPolicyValid ||
+      policy.environment === null
+    ) {
       return { ok: false, code: "unavailable" };
     }
-    if (!policy.sendEnabled) {
+    if (!policy.sendEnabled || !policy.checkEnabled) {
       return { ok: false, code: "disabled" };
     }
 
