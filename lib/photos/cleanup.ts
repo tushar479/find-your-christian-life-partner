@@ -7,7 +7,8 @@ import {
 } from "./storage";
 import type { PhotoRpcResult } from "./service";
 
-const CLEANUP_BATCH_SIZE = 20;
+const MAX_CLEANUP_BATCH_SIZE = 20;
+export type PhotoCleanupBatchSize = 1 | typeof MAX_CLEANUP_BATCH_SIZE;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CANONICAL_PHOTO_PATH =
@@ -30,6 +31,7 @@ export interface PhotoCleanupRpc {
 }
 
 export interface PhotoCleanupServiceDependencies {
+  batchSize: PhotoCleanupBatchSize;
   rpc: PhotoCleanupRpc;
   removeStorageObject(path: string): Promise<PhotoStorageResult>;
   logFailure(stage: string): void;
@@ -76,18 +78,26 @@ async function callRpc(
   }
 }
 
-function readScalarCount(value: unknown): number | null {
+function readScalarCount(value: unknown, batchSize: number): number | null {
   const count = typeof value === "string" ? Number(value) : value;
   return typeof count === "number" &&
     Number.isInteger(count) &&
     count >= 0 &&
-    count <= CLEANUP_BATCH_SIZE
+    count <= batchSize &&
+    count <= MAX_CLEANUP_BATCH_SIZE
     ? count
     : null;
 }
 
-function readCleanupJobs(value: unknown): CleanupJob[] | null {
-  if (!Array.isArray(value) || value.length > CLEANUP_BATCH_SIZE) {
+function readCleanupJobs(
+  value: unknown,
+  batchSize: number,
+): CleanupJob[] | null {
+  if (
+    !Array.isArray(value) ||
+    value.length > batchSize ||
+    value.length > MAX_CLEANUP_BATCH_SIZE
+  ) {
     return null;
   }
 
@@ -135,8 +145,9 @@ export function createPhotoCleanupService(
   dependencies: PhotoCleanupServiceDependencies,
 ) {
   async function run(): Promise<PhotoCleanupResult> {
+    const batchSize = dependencies.batchSize;
     const discoveredResult = await callRpc(
-      () => dependencies.rpc.discover(CLEANUP_BATCH_SIZE),
+      () => dependencies.rpc.discover(batchSize),
       dependencies,
       "photo_expiry_discovery",
     );
@@ -144,14 +155,14 @@ export function createPhotoCleanupService(
       return { ok: false };
     }
 
-    const discovered = readScalarCount(discoveredResult.data);
+    const discovered = readScalarCount(discoveredResult.data, batchSize);
     if (discovered === null) {
       dependencies.logFailure("photo_expiry_discovery_response");
       return { ok: false };
     }
 
     const claimResult = await callRpc(
-      () => dependencies.rpc.claim(CLEANUP_BATCH_SIZE),
+      () => dependencies.rpc.claim(batchSize),
       dependencies,
       "photo_cleanup_claim",
     );
@@ -159,7 +170,7 @@ export function createPhotoCleanupService(
       return { ok: false };
     }
 
-    const jobs = readCleanupJobs(claimResult.data);
+    const jobs = readCleanupJobs(claimResult.data, batchSize);
     if (!jobs) {
       dependencies.logFailure("photo_cleanup_claim_response");
       return { ok: false };

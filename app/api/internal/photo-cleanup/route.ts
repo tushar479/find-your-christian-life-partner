@@ -1,6 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createPhotoCleanupService } from "@/lib/photos/cleanup";
+import {
+  createPhotoCleanupService,
+  type PhotoCleanupBatchSize,
+} from "@/lib/photos/cleanup";
 import { createPhotoStorage } from "@/lib/photos/storage";
 
 function jsonResponse(body: unknown, status: number) {
@@ -38,6 +41,8 @@ export async function POST(request: Request) {
     return jsonResponse({ ok: false, code: "unauthorized" }, 401);
   }
 
+  const batchSize: PhotoCleanupBatchSize =
+    process.env.NODE_ENV === "development" ? 1 : 20;
   const admin = createAdminClient();
   if (!admin.ok) {
     console.error("Photo cleanup service configuration is unavailable.");
@@ -46,6 +51,7 @@ export async function POST(request: Request) {
 
   const storage = createPhotoStorage(admin.client.storage);
   const cleanup = createPhotoCleanupService({
+    batchSize,
     rpc: {
       discover(limit) {
         return admin.client.rpc("discover_expired_photo_uploads", {

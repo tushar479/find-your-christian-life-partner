@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createPhotoCleanupService,
+  type PhotoCleanupBatchSize,
   type PhotoCleanupRpc,
   type PhotoCleanupServiceDependencies,
 } from "./cleanup";
@@ -18,6 +19,9 @@ function result(data: unknown): PhotoRpcResult {
 }
 
 function createHarness(options: {
+  batchSize?: PhotoCleanupBatchSize;
+  discoveredCount?: number;
+  claimedJobs?: unknown;
   removeResult?: { ok: true } | { ok: false; category: "timeout" };
   path?: string;
 } = {}) {
@@ -25,11 +29,11 @@ function createHarness(options: {
   const rpc: PhotoCleanupRpc = {
     async discover(limit) {
       calls.push(`discover:${limit}`);
-      return result(1);
+      return result(options.discoveredCount ?? 1);
     },
     async claim(limit) {
       calls.push(`claim:${limit}`);
-      return result([
+      return result(options.claimedJobs ?? [
         {
           cleanup_id: cleanupId,
           bucket_id: "profile-photos",
@@ -48,6 +52,7 @@ function createHarness(options: {
     },
   };
   const dependencies: PhotoCleanupServiceDependencies = {
+    batchSize: options.batchSize ?? 20,
     rpc,
     async removeStorageObject(path) {
       calls.push(`remove:${path}`);
@@ -77,6 +82,62 @@ test("discovers bounded jobs, removes canonical paths, and completes leases", as
     `remove:${storagePath}`,
     `complete:${cleanupId}:${leaseToken}`,
   ]);
+});
+
+test("limits development cleanup discovery and claims to one job", async () => {
+  const harness = createHarness({ batchSize: 1 });
+  const resultValue = await harness.service.run();
+
+  assert.deepEqual(resultValue, {
+    ok: true,
+    discovered: 1,
+    claimed: 1,
+    completed: 1,
+    failed: 0,
+  });
+  assert.deepEqual(harness.calls, [
+    "discover:1",
+    "claim:1",
+    `remove:${storagePath}`,
+    `complete:${cleanupId}:${leaseToken}`,
+  ]);
+});
+
+test("rejects responses exceeding the one-job limit before deletion", async () => {
+  const discoveryHarness = createHarness({
+    batchSize: 1,
+    discoveredCount: 2,
+  });
+  assert.deepEqual(await discoveryHarness.service.run(), { ok: false });
+  assert.deepEqual(discoveryHarness.calls, [
+    "discover:1",
+    "log:photo_expiry_discovery_response",
+  ]);
+
+  const claimHarness = createHarness({
+    batchSize: 1,
+    claimedJobs: [
+      {
+        cleanup_id: cleanupId,
+        bucket_id: "profile-photos",
+        storage_path: storagePath,
+        lease_token: leaseToken,
+      },
+      {
+        cleanup_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        bucket_id: "profile-photos",
+        storage_path: `${userId}/ffffffff-ffff-4fff-8fff-ffffffffffff.webp`,
+        lease_token: "99999999-9999-4999-8999-999999999999",
+      },
+    ],
+  });
+  assert.deepEqual(await claimHarness.service.run(), { ok: false });
+  assert.equal(claimHarness.calls.includes("discover:1"), true);
+  assert.equal(claimHarness.calls.includes("claim:1"), true);
+  assert.equal(
+    claimHarness.calls.some((call) => call.startsWith("remove:")),
+    false,
+  );
 });
 
 test("records failed deletes with a safe retry category", async () => {

@@ -37,6 +37,10 @@ interface QueryState {
     args: Record<string, unknown> | undefined;
   }>;
   adminRpcCalls: string[];
+  adminRpcArguments: Array<{
+    name: string;
+    args: Record<string, unknown> | undefined;
+  }>;
   revalidatedPaths: string[];
   photoActionErrors: Partial<Record<string, string>>;
   authenticatedQueries: Array<{
@@ -83,6 +87,7 @@ const state: QueryState = {
   memberRpcCalls: [],
   memberRpcArguments: [],
   adminRpcCalls: [],
+  adminRpcArguments: [],
   revalidatedPaths: [],
   photoActionErrors: {},
   authenticatedQueries: [],
@@ -119,6 +124,7 @@ function resetState() {
   state.memberRpcCalls = [];
   state.memberRpcArguments = [];
   state.adminRpcCalls = [];
+  state.adminRpcArguments = [];
   state.revalidatedPaths = [];
   state.photoActionErrors = {};
   state.authenticatedQueries = [];
@@ -203,8 +209,12 @@ function authenticatedAccess(userId = memberId) {
   };
 }
 
-function adminRpc(name: string): RpcResult {
+function adminRpc(
+  name: string,
+  args?: Record<string, unknown>,
+): RpcResult {
   state.adminRpcCalls.push(name);
+  state.adminRpcArguments.push({ name, args });
   const sequence = state.rpcSequences.get(name);
   if (sequence?.length) {
     return sequence.shift()!;
@@ -312,7 +322,8 @@ function queryFor(table: PhotoLookupTable, client: QueryClient) {
 }
 
 const adminClient = {
-  rpc: async (name: string) => adminRpc(name),
+  rpc: async (name: string, args?: Record<string, unknown>) =>
+    adminRpc(name, args),
   from: (table: PhotoLookupTable) => queryFor(table, "admin"),
   storage: {
     from(bucket: string) {
@@ -483,6 +494,25 @@ async function withCleanupSecret<T>(
       delete process.env.PHOTO_CLEANUP_SECRET;
     } else {
       process.env.PHOTO_CLEANUP_SECRET = previous;
+    }
+  }
+}
+
+async function withNodeEnv<T>(
+  value: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const previous = process.env.NODE_ENV;
+  if (!Reflect.set(process.env, "NODE_ENV", value)) {
+    throw new Error("Unable to set NODE_ENV for the cleanup test.");
+  }
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) {
+      Reflect.deleteProperty(process.env, "NODE_ENV");
+    } else {
+      Reflect.set(process.env, "NODE_ENV", previous);
     }
   }
 }
@@ -1169,6 +1199,39 @@ test("cleanup rejects missing and invalid secrets before RPC or Storage access",
   );
   assert.equal(invalid.status, 401);
   assert.equal(state.adminClientCalls, 0);
+});
+
+test("DEV cleanup invocation limits expiry discovery and claims to one job", async () => {
+  const { POST } = await cleanupRoutePromise;
+  resetState();
+  const response = await withCleanupSecret(cleanupSecret, () =>
+    withNodeEnv("development", () =>
+      POST(
+        new Request("https://app.example.test/api/internal/photo-cleanup", {
+          method: "POST",
+          headers: { authorization: `Bearer ${cleanupSecret}` },
+        }),
+      ),
+    ),
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    state.adminRpcArguments.filter(({ name }) =>
+      ["discover_expired_photo_uploads", "claim_photo_cleanup"].includes(name),
+    ),
+    [
+      {
+        name: "discover_expired_photo_uploads",
+        args: { p_limit: 1 },
+      },
+      {
+        name: "claim_photo_cleanup",
+        args: { p_limit: 1 },
+      },
+    ],
+  );
+  assert.equal(state.storageRemovals.length, 0);
 });
 
 test("cleanup rejects arbitrary paths and does not delete without a trusted claim", async () => {
