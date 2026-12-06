@@ -1,7 +1,7 @@
 import "server-only";
 
 export const PHOTO_STORAGE_BUCKET = "profile-photos";
-export const SIGNED_PREVIEW_TTL_SECONDS = 300;
+export const SIGNED_PREVIEW_TTL_SECONDS = 60;
 
 export type PhotoStorageFailure =
   | "conflict"

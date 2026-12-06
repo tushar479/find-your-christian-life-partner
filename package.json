@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test:phone-normalization": "tsx --test lib/phone/normalization.test.ts",
     "test:photo-processing": "node --conditions=react-server --import tsx --test lib/photos/processing.test.ts",
-    "test:photo-api": "node --conditions=react-server --import tsx --test lib/photos/multipart.test.ts lib/photos/service.test.ts lib/photos/storage.test.ts lib/photos/cleanup.test.ts"
+    "test:photo-api": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test lib/photos/multipart.test.ts lib/photos/service.test.ts lib/photos/storage.test.ts lib/photos/cleanup.test.ts lib/photos/routes.security.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
