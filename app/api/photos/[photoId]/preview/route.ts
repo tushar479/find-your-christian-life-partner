@@ -1,9 +1,20 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getOnboardingAccess } from "@/lib/onboarding/auth";
-import { createPhotoStorage } from "@/lib/photos/storage";
+import {
+  createPhotoStorage,
+  SIGNED_PREVIEW_TTL_SECONDS,
+} from "@/lib/photos/storage";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DATABASE_ERROR_CODE_PATTERN = /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/;
+
+function sanitizedDatabaseErrorCode(code: string | undefined): string {
+  const normalizedCode = code?.toUpperCase();
+  return normalizedCode && DATABASE_ERROR_CODE_PATTERN.test(normalizedCode)
+    ? normalizedCode
+    : "unknown";
+}
 
 function jsonResponse(body: unknown, status: number) {
   return Response.json(body, {
@@ -42,43 +53,82 @@ export async function GET(
     return jsonResponse({ ok: false, code: "not_found" }, 404);
   }
 
-  const admin = createAdminClient();
-  if (!admin.ok) {
-    console.error("Photo preview service configuration is unavailable.");
-    return jsonResponse({ ok: false, code: "unavailable" }, 503);
-  }
-
   try {
-    const [accountResult, profileResult, photoResult] = await Promise.all([
-      admin.client
+    const [accountResult, profileResult, photoResult, adminCheckResult] =
+      await Promise.all([
+      access.supabase
         .from("users")
-        .select("role, account_status")
+        .select("id, account_status")
         .eq("id", access.userId)
         .maybeSingle(),
-      admin.client
+      access.supabase
         .from("profiles")
-        .select("profile_status")
+        .select("user_id, profile_status")
         .eq("user_id", access.userId)
         .maybeSingle(),
-      admin.client
+      access.supabase
         .from("photos")
         .select("id, storage_path")
         .eq("id", photoId)
         .eq("user_id", access.userId)
         .is("removed_at", null)
         .maybeSingle(),
+      access.supabase.rpc("is_current_user_admin"),
     ]);
 
-    if (accountResult.error || profileResult.error || photoResult.error) {
-      console.error("Photo preview authorization lookup failed.");
+    const lookupErrors: Array<{
+      lookup: "account" | "profile" | "photo" | "admin_check";
+      code: string;
+    }> = [];
+    if (accountResult.error) {
+      lookupErrors.push({
+        lookup: "account",
+        code: sanitizedDatabaseErrorCode(accountResult.error.code),
+      });
+    }
+    if (profileResult.error) {
+      lookupErrors.push({
+        lookup: "profile",
+        code: sanitizedDatabaseErrorCode(profileResult.error.code),
+      });
+    }
+    if (photoResult.error) {
+      lookupErrors.push({
+        lookup: "photo",
+        code: sanitizedDatabaseErrorCode(photoResult.error.code),
+      });
+    }
+    if (adminCheckResult.error) {
+      lookupErrors.push({
+        lookup: "admin_check",
+        code: sanitizedDatabaseErrorCode(adminCheckResult.error.code),
+      });
+    }
+
+    if (lookupErrors.length > 0) {
+      for (const lookupError of lookupErrors) {
+        console.error("Photo preview authorization lookup failed.", lookupError);
+      }
+      return jsonResponse({ ok: false, code: "unavailable" }, 503);
+    }
+
+    if (typeof adminCheckResult.data !== "boolean") {
+      console.error("Photo preview authorization lookup failed.", {
+        lookup: "admin_check",
+        code: "unknown",
+      });
       return jsonResponse({ ok: false, code: "unavailable" }, 503);
     }
 
     if (
-      accountResult.data?.role !== "member" ||
+      adminCheckResult.data ||
+      !accountResult.data ||
+      accountResult.data.id !== access.userId ||
       accountResult.data.account_status !== "pending" ||
+      !profileResult.data ||
+      profileResult.data.user_id !== access.userId ||
       !["draft", "changes_required"].includes(
-        profileResult.data?.profile_status ?? "",
+        profileResult.data.profile_status,
       )
     ) {
       return jsonResponse({ ok: false, code: "ineligible" }, 403);
@@ -91,6 +141,12 @@ export async function GET(
       photoResult.data.storage_path !== expectedPath
     ) {
       return jsonResponse({ ok: false, code: "not_found" }, 404);
+    }
+
+    const admin = createAdminClient();
+    if (!admin.ok) {
+      console.error("Photo preview service configuration is unavailable.");
+      return jsonResponse({ ok: false, code: "unavailable" }, 503);
     }
 
     const storage = createPhotoStorage(admin.client.storage);
@@ -106,7 +162,7 @@ export async function GET(
       {
         ok: true,
         url: signedPreview.signedUrl,
-        expiresInSeconds: 300,
+        expiresInSeconds: SIGNED_PREVIEW_TTL_SECONDS,
       },
       200,
     );

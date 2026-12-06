@@ -20,8 +20,11 @@ const cleanupSecret = "a".repeat(48);
 
 interface RpcResult {
   data: unknown;
-  error: { message: string; statusCode?: number } | null;
+  error: { message: string; statusCode?: number; code?: string } | null;
 }
+
+type PhotoLookupTable = "users" | "profiles" | "photos";
+type QueryClient = "authenticated" | "admin";
 
 interface QueryState {
   access: Record<string, unknown>;
@@ -30,6 +33,20 @@ interface QueryState {
   adminAvailable: boolean;
   memberRpcCalls: string[];
   adminRpcCalls: string[];
+  authenticatedQueries: Array<{
+    table: PhotoLookupTable;
+    columns: string;
+    filters: Record<string, unknown>;
+  }>;
+  adminQueries: Array<{
+    table: PhotoLookupTable;
+    columns: string;
+    filters: Record<string, unknown>;
+  }>;
+  accountStatus: string | null;
+  profileStatus: string | null;
+  isCurrentUserAdmin: boolean | null;
+  adminCheckError: RpcResult["error"];
   storageBucket: string | null;
   storageUploads: Array<{ path: string; body: Buffer; options: unknown }>;
   storageRemovals: string[];
@@ -46,7 +63,9 @@ interface QueryState {
     user_id: string;
     storage_path: string;
     removed_at: string | null;
+    review_status: "pending" | "approved" | "rejected";
   } | null;
+  lookupErrors: Partial<Record<PhotoLookupTable, RpcResult["error"]>>;
   rpcSequences: Map<string, RpcResult[]>;
 }
 
@@ -57,6 +76,12 @@ const state: QueryState = {
   adminAvailable: true,
   memberRpcCalls: [],
   adminRpcCalls: [],
+  authenticatedQueries: [],
+  adminQueries: [],
+  accountStatus: "pending",
+  profileStatus: "draft",
+  isCurrentUserAdmin: false,
+  adminCheckError: null,
   storageBucket: null,
   storageUploads: [],
   storageRemovals: [],
@@ -69,6 +94,7 @@ const state: QueryState = {
   uploadError: null,
   uploadThrows: false,
   signedPhoto: null,
+  lookupErrors: {},
   rpcSequences: new Map(),
 };
 
@@ -83,6 +109,12 @@ function resetState() {
   state.adminAvailable = true;
   state.memberRpcCalls = [];
   state.adminRpcCalls = [];
+  state.authenticatedQueries = [];
+  state.adminQueries = [];
+  state.accountStatus = "pending";
+  state.profileStatus = "draft";
+  state.isCurrentUserAdmin = false;
+  state.adminCheckError = null;
   state.storageBucket = null;
   state.storageUploads = [];
   state.storageRemovals = [];
@@ -94,11 +126,13 @@ function resetState() {
   state.finalizeError = null;
   state.uploadError = null;
   state.uploadThrows = false;
+  state.lookupErrors = {};
   state.signedPhoto = {
     id: photoId,
     user_id: memberId,
     storage_path: storagePath,
     removed_at: null,
+    review_status: "pending",
   };
   state.rpcSequences = new Map();
 }
@@ -110,6 +144,11 @@ function authenticatedAccess(userId = memberId) {
     supabase: {
       rpc: async (name: string) => {
         state.memberRpcCalls.push(name);
+        if (name === "is_current_user_admin") {
+          return state.adminCheckError
+            ? rpcResult(null, state.adminCheckError)
+            : rpcResult(state.isCurrentUserAdmin);
+        }
         if (name === "reserve_own_photo_upload") {
           if (state.reserveError) {
             return rpcResult(null, { message: state.reserveError });
@@ -140,6 +179,7 @@ function authenticatedAccess(userId = memberId) {
         }
         return rpcResult(null, { message: "unexpected_member_rpc" });
       },
+      from: (table: PhotoLookupTable) => queryFor(table, "authenticated"),
     },
   };
 }
@@ -185,10 +225,12 @@ function adminRpc(name: string): RpcResult {
   }
 }
 
-function queryFor(table: string) {
+function queryFor(table: PhotoLookupTable, client: QueryClient) {
   const filters = new Map<string, unknown>();
+  let columns = "";
   const query = {
-    select() {
+    select(selectedColumns: string) {
+      columns = selectedColumns;
       return query;
     },
     eq(column: string, value: unknown) {
@@ -200,17 +242,32 @@ function queryFor(table: string) {
       return query;
     },
     async maybeSingle() {
+      const queryCall = {
+        table,
+        columns,
+        filters: Object.fromEntries(filters),
+      };
+      if (client === "authenticated") {
+        state.authenticatedQueries.push(queryCall);
+      } else {
+        state.adminQueries.push(queryCall);
+      }
+
+      const lookupError = state.lookupErrors[table];
+      if (lookupError) {
+        return rpcResult(null, lookupError);
+      }
       if (table === "users") {
         if (filters.get("id") !== memberId) {
           return rpcResult(null);
         }
-        return rpcResult({ role: "member", account_status: "pending" });
+        return rpcResult({ id: memberId, account_status: state.accountStatus });
       }
       if (table === "profiles") {
         if (filters.get("user_id") !== memberId) {
           return rpcResult(null);
         }
-        return rpcResult({ profile_status: "draft" });
+        return rpcResult({ user_id: memberId, profile_status: state.profileStatus });
       }
       if (table === "photos") {
         const photo = state.signedPhoto;
@@ -237,7 +294,7 @@ function queryFor(table: string) {
 
 const adminClient = {
   rpc: async (name: string) => adminRpc(name),
-  from: (table: string) => queryFor(table),
+  from: (table: PhotoLookupTable) => queryFor(table, "admin"),
   storage: {
     from(bucket: string) {
       state.storageBucket = bucket;
@@ -518,6 +575,7 @@ test("preview denies foreign and removed member photos", async () => {
     user_id: foreignMemberId,
     storage_path: `${foreignMemberId}/${photoId}.webp`,
     removed_at: null,
+    review_status: "pending",
   };
   const foreign = await GET(
     new Request("https://app.example.test"),
@@ -525,6 +583,7 @@ test("preview denies foreign and removed member photos", async () => {
   );
   assert.equal(foreign.status, 404);
   assert.equal(state.signedExpiry, null);
+  assert.equal(state.adminClientCalls, 0);
 
   resetState();
   state.signedPhoto = {
@@ -532,6 +591,7 @@ test("preview denies foreign and removed member photos", async () => {
     user_id: memberId,
     storage_path: storagePath,
     removed_at: "2026-12-05T21:00:00.000Z",
+    review_status: "pending",
   };
   const removed = await GET(
     new Request("https://app.example.test"),
@@ -539,9 +599,152 @@ test("preview denies foreign and removed member photos", async () => {
   );
   assert.equal(removed.status, 404);
   assert.equal(state.signedExpiry, null);
+  assert.equal(state.adminClientCalls, 0);
 });
 
-test("preview uses the requested 60-second signed URL lifetime", async () => {
+test("preview rejects administrators before creating the admin client", async () => {
+  const { GET } = await previewRoutePromise;
+  resetState();
+  state.isCurrentUserAdmin = true;
+
+  const response = await GET(
+    new Request("https://app.example.test"),
+    { params: Promise.resolve({ photoId }) },
+  );
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await responseJson(response), {
+    ok: false,
+    code: "ineligible",
+  });
+  assert.equal(state.adminClientCalls, 0);
+  assert.equal(state.signedExpiry, null);
+});
+
+test("preview fails closed when the admin-check RPC fails", async () => {
+  const { GET } = await previewRoutePromise;
+  resetState();
+  state.adminCheckError = {
+    code: "42501",
+    message: "private database details",
+  };
+
+  const { result: response, logs } = await captureLogs(() =>
+    GET(
+      new Request("https://app.example.test"),
+      { params: Promise.resolve({ photoId }) },
+    ),
+  );
+
+  assert.equal(response.status, 503);
+  assert.deepEqual(await responseJson(response), {
+    ok: false,
+    code: "unavailable",
+  });
+  assert.equal(state.adminClientCalls, 0);
+  assert.deepEqual(JSON.parse(logs[0] ?? ""), [
+    "Photo preview authorization lookup failed.",
+    { lookup: "admin_check", code: "42501" },
+  ]);
+  assert.equal(logs.join("").includes("private database details"), false);
+});
+
+test("preview rejects accounts that are not pending", async () => {
+  const { GET } = await previewRoutePromise;
+  resetState();
+  state.accountStatus = "active";
+
+  const response = await GET(
+    new Request("https://app.example.test"),
+    { params: Promise.resolve({ photoId }) },
+  );
+
+  assert.equal(response.status, 403);
+  assert.equal(state.adminClientCalls, 0);
+});
+
+test("preview rejects profiles that are not editable", async () => {
+  const { GET } = await previewRoutePromise;
+  resetState();
+  state.profileStatus = "approved";
+
+  const response = await GET(
+    new Request("https://app.example.test"),
+    { params: Promise.resolve({ photoId }) },
+  );
+
+  assert.equal(response.status, 403);
+  assert.equal(state.adminClientCalls, 0);
+});
+
+test("preview logs only failed lookup names and sanitized error codes", async () => {
+  const { GET } = await previewRoutePromise;
+  const lookupFailures = [
+    {
+      table: "users" as const,
+      lookup: "account",
+      code: "42501",
+      expectedCode: "42501",
+    },
+    {
+      table: "profiles" as const,
+      lookup: "profile",
+      code: "PGRST116",
+      expectedCode: "PGRST116",
+    },
+    {
+      table: "photos" as const,
+      lookup: "photo",
+      code: "private raw error detail",
+      expectedCode: "unknown",
+    },
+  ];
+
+  for (const { table, lookup, code, expectedCode } of lookupFailures) {
+    resetState();
+    state.lookupErrors[table] = {
+      code,
+      message: "private database detail that must not be logged",
+    };
+
+    const { result: response, logs } = await captureLogs(() =>
+      GET(
+        new Request("https://app.example.test"),
+        { params: Promise.resolve({ photoId }) },
+      ),
+    );
+
+    assert.equal(response.status, 503);
+    assert.deepEqual(await responseJson(response), {
+      ok: false,
+      code: "unavailable",
+    });
+    assert.equal(logs.length, 1);
+    assert.deepEqual(JSON.parse(logs[0] ?? ""), [
+      "Photo preview authorization lookup failed.",
+      { lookup, code: expectedCode },
+    ]);
+  }
+});
+
+test("preview allows pending photos and uses a 60-second signed URL lifetime", async () => {
+  const { GET } = await previewRoutePromise;
+  resetState();
+  assert.equal(state.signedPhoto?.review_status, "pending");
+
+  const response = await GET(
+    new Request("https://app.example.test"),
+    { params: Promise.resolve({ photoId }) },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(state.signedExpiry, 60);
+  assert.equal((await responseJson(response)).expiresInSeconds, 60);
+  assert.equal(state.adminClientCalls, 1);
+  assert.deepEqual(state.adminQueries, []);
+});
+
+test("preview uses authenticated scoped reads and admin client only for signing", async () => {
   const { GET } = await previewRoutePromise;
   resetState();
 
@@ -551,6 +754,28 @@ test("preview uses the requested 60-second signed URL lifetime", async () => {
   );
 
   assert.equal(response.status, 200);
+  assert.equal(state.authCalls, 1);
+  assert.deepEqual(
+    state.authenticatedQueries.map(({ table, columns }) => [table, columns]),
+    [
+      ["users", "id, account_status"],
+      ["profiles", "user_id, profile_status"],
+      ["photos", "id, storage_path"],
+    ],
+  );
+  assert.deepEqual(state.authenticatedQueries[0]?.filters, { id: memberId });
+  assert.deepEqual(state.authenticatedQueries[1]?.filters, {
+    user_id: memberId,
+  });
+  assert.deepEqual(state.authenticatedQueries[2]?.filters, {
+    id: photoId,
+    user_id: memberId,
+    removed_at: null,
+  });
+  assert.deepEqual(state.memberRpcCalls, ["is_current_user_admin"]);
+  assert.deepEqual(state.adminQueries, []);
+  assert.equal(state.adminClientCalls, 1);
+  assert.equal(state.storageBucket, "profile-photos");
   assert.equal(state.signedExpiry, 60);
 });
 
