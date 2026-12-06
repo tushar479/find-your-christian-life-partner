@@ -29,6 +29,7 @@ CREATE TABLE private.photo_upload_operations (
   created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   expires_at timestamptz NOT NULL,
   upload_lease_until timestamptz,
+  upload_lease_token uuid,
   storage_confirmed_at timestamptz,
   output_bytes bigint,
   completed_at timestamptz,
@@ -62,7 +63,10 @@ CREATE TABLE private.photo_upload_operations (
   CONSTRAINT photo_upload_operations_upload_lease_consistent
     CHECK (
       (status = 'uploading')
-      = (upload_lease_until IS NOT NULL)
+      = (
+        upload_lease_until IS NOT NULL
+        AND upload_lease_token IS NOT NULL
+      )
     ),
   CONSTRAINT photo_upload_operations_confirmation_consistent
     CHECK (
@@ -219,29 +223,35 @@ SECURITY INVOKER
 SET search_path = ''
 AS $function$
 DECLARE
+  v_user_ids uuid[];
   v_user_id uuid;
   v_active_count integer;
   v_primary_count integer;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    v_user_id := OLD.user_id;
+    v_user_ids := ARRAY[OLD.user_id];
+  ELSIF TG_OP = 'UPDATE' THEN
+    v_user_ids := ARRAY[OLD.user_id, NEW.user_id];
   ELSE
-    v_user_id := NEW.user_id;
+    v_user_ids := ARRAY[NEW.user_id];
   END IF;
 
-  SELECT
-    pg_catalog.count(*)::integer,
-    pg_catalog.count(*) FILTER (WHERE photo.is_primary)::integer
-  INTO v_active_count, v_primary_count
-  FROM public.photos AS photo
-  WHERE photo.user_id = v_user_id
-    AND photo.removed_at IS NULL;
+  FOREACH v_user_id IN ARRAY v_user_ids
+  LOOP
+    SELECT
+      pg_catalog.count(*)::integer,
+      pg_catalog.count(*) FILTER (WHERE photo.is_primary)::integer
+    INTO v_active_count, v_primary_count
+    FROM public.photos AS photo
+    WHERE photo.user_id = v_user_id
+      AND photo.removed_at IS NULL;
 
-  IF v_active_count > 0 AND v_primary_count <> 1 THEN
-    RAISE EXCEPTION USING
-      ERRCODE = '23514',
-      MESSAGE = 'active_photo_primary_invariant_failed';
-  END IF;
+    IF v_active_count > 0 AND v_primary_count <> 1 THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '23514',
+        MESSAGE = 'active_photo_primary_invariant_failed';
+    END IF;
+  END LOOP;
 
   RETURN NULL;
 END;
@@ -249,6 +259,33 @@ $function$;
 
 REVOKE ALL ON FUNCTION private.enforce_active_photo_primary()
   FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.prevent_photo_owner_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND OLD.user_id IS DISTINCT FROM NEW.user_id THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'photo_owner_immutable';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.prevent_photo_owner_change()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER photos_prevent_owner_change
+BEFORE UPDATE OF user_id
+ON public.photos
+FOR EACH ROW
+EXECUTE FUNCTION private.prevent_photo_owner_change();
 
 CREATE CONSTRAINT TRIGGER photos_active_primary_invariant
 AFTER INSERT OR UPDATE OR DELETE
@@ -349,30 +386,42 @@ BEGIN
     FROM private.photo_upload_operations AS operation
     WHERE operation.user_id = v_user_id
       AND operation.status IN ('reserved', 'uploading', 'confirmed')
-      AND operation.expires_at <= v_now
+      AND (
+        (
+          operation.status = 'reserved'
+          AND operation.expires_at + INTERVAL '5 minutes' <= v_now
+        )
+        OR (
+          operation.status = 'uploading'
+          AND operation.upload_lease_until + INTERVAL '5 minutes' <= v_now
+        )
+        OR (
+          operation.status = 'confirmed'
+          AND operation.expires_at + INTERVAL '5 minutes' <= v_now
+        )
+      )
     FOR UPDATE
   LOOP
-    v_storage_exists := false;
-
-    IF v_expired.status IN ('uploading', 'confirmed') THEN
-      SELECT EXISTS (
-        SELECT 1
-        FROM storage.objects AS object
-        WHERE object.bucket_id = 'profile-photos'
-          AND object.name = v_expired.storage_path
-      )
-      INTO v_storage_exists;
-    END IF;
-
     UPDATE private.photo_upload_operations AS operation
     SET
       status = 'expired',
-      upload_lease_until = NULL
+      upload_lease_until = NULL,
+      upload_lease_token = NULL
     WHERE operation.operation_id = v_expired.operation_id;
 
-    IF v_storage_exists THEN
-      INSERT INTO private.photo_storage_cleanup (operation_id)
-      VALUES (v_expired.operation_id)
+    IF v_expired.status IN ('uploading', 'confirmed') THEN
+      INSERT INTO private.photo_storage_cleanup (
+        operation_id,
+        available_at
+      )
+      VALUES (
+        v_expired.operation_id,
+        CASE
+          WHEN v_expired.status = 'uploading'
+            THEN v_expired.upload_lease_until + INTERVAL '5 minutes'
+          ELSE v_expired.expires_at + INTERVAL '5 minutes'
+        END
+      )
       ON CONFLICT DO NOTHING;
     END IF;
   END LOOP;
@@ -431,13 +480,95 @@ REVOKE ALL ON FUNCTION public.reserve_own_photo_upload(uuid)
 GRANT EXECUTE ON FUNCTION public.reserve_own_photo_upload(uuid)
   TO authenticated;
 
+CREATE FUNCTION public.discover_expired_photo_uploads(
+  p_limit integer
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_operation private.photo_upload_operations%ROWTYPE;
+  v_now timestamptz := pg_catalog.clock_timestamp();
+  v_count integer := 0;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role'
+     OR p_limit IS NULL
+     OR p_limit NOT BETWEEN 1 AND 20 THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'trusted_photo_expiry_discovery_required';
+    END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  FOR v_operation IN
+    SELECT operation.*
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.status IN ('reserved', 'uploading', 'confirmed')
+      AND (
+        (
+          operation.status = 'reserved'
+          AND operation.expires_at + INTERVAL '5 minutes' <= v_now
+        )
+        OR (
+          operation.status = 'uploading'
+          AND operation.upload_lease_until + INTERVAL '5 minutes' <= v_now
+        )
+        OR (
+          operation.status = 'confirmed'
+          AND operation.expires_at + INTERVAL '5 minutes' <= v_now
+        )
+      )
+    ORDER BY operation.created_at, operation.operation_id
+    FOR UPDATE SKIP LOCKED
+    LIMIT p_limit
+  LOOP
+    UPDATE private.photo_upload_operations AS operation
+    SET
+      status = 'expired',
+      upload_lease_until = NULL,
+      upload_lease_token = NULL
+    WHERE operation.operation_id = v_operation.operation_id;
+
+    IF v_operation.status IN ('uploading', 'confirmed') THEN
+      INSERT INTO private.photo_storage_cleanup (
+        operation_id,
+        available_at
+      )
+      VALUES (
+        v_operation.operation_id,
+        CASE
+          WHEN v_operation.status = 'uploading'
+            THEN v_operation.upload_lease_until + INTERVAL '5 minutes'
+          ELSE v_operation.expires_at + INTERVAL '5 minutes'
+        END
+      )
+      ON CONFLICT DO NOTHING;
+    END IF;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.discover_expired_photo_uploads(integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.discover_expired_photo_uploads(integer)
+  TO service_role;
+
 CREATE FUNCTION public.begin_photo_upload(
-  p_operation_id uuid
+  p_operation_id uuid,
+  p_upload_lease_token uuid DEFAULT NULL
 )
 RETURNS TABLE (
   photo_id uuid,
   storage_path text,
-  upload_lease_until timestamptz
+  upload_lease_until timestamptz,
+  upload_lease_token uuid
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -447,6 +578,7 @@ DECLARE
   v_user_id uuid;
   v_operation private.photo_upload_operations%ROWTYPE;
   v_now timestamptz := pg_catalog.clock_timestamp();
+  v_storage_exists boolean;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role'
      OR p_operation_id IS NULL THEN
@@ -509,14 +641,60 @@ BEGIN
       MESSAGE = 'photo_upload_operation_not_found';
   END IF;
 
-  IF v_operation.status = 'uploading'
-     AND v_operation.expires_at > v_now
-     AND v_operation.upload_lease_until > v_now THEN
+  IF v_operation.status = 'uploading' THEN
+    IF v_operation.upload_lease_until + INTERVAL '5 minutes' > v_now THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'photo_upload_begin_already_claimed';
+    END IF;
+
+    IF p_upload_lease_token IS NULL
+       OR v_operation.upload_lease_token IS DISTINCT FROM p_upload_lease_token THEN
+      IF v_operation.expires_at <= v_now THEN
+        RAISE EXCEPTION USING
+          ERRCODE = 'P0001',
+          MESSAGE = 'photo_upload_operation_expired';
+      END IF;
+
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'photo_upload_begin_already_claimed';
+    END IF;
+
+    SELECT EXISTS (
+      SELECT 1
+      FROM storage.objects AS object
+      WHERE object.bucket_id = 'profile-photos'
+        AND object.name = v_operation.storage_path
+    )
+    INTO v_storage_exists;
+
+    IF v_storage_exists THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'P0001',
+        MESSAGE = 'photo_upload_storage_object_exists';
+    END IF;
+
+    UPDATE private.photo_upload_operations AS operation
+    SET
+      expires_at = GREATEST(
+        operation.expires_at,
+        v_now + INTERVAL '15 minutes'
+      ),
+      upload_lease_until = LEAST(
+        GREATEST(operation.expires_at, v_now + INTERVAL '15 minutes'),
+        v_now + INTERVAL '10 minutes'
+      ),
+      upload_lease_token = pg_catalog.gen_random_uuid()
+    WHERE operation.operation_id = p_operation_id
+    RETURNING * INTO v_operation;
+
     RETURN QUERY
     SELECT
       v_operation.photo_id,
       v_operation.storage_path,
-      v_operation.upload_lease_until;
+      v_operation.upload_lease_until,
+      v_operation.upload_lease_token;
     RETURN;
   END IF;
 
@@ -527,13 +705,28 @@ BEGIN
       MESSAGE = 'photo_upload_operation_not_active';
   END IF;
 
+  SELECT EXISTS (
+    SELECT 1
+    FROM storage.objects AS object
+    WHERE object.bucket_id = 'profile-photos'
+      AND object.name = v_operation.storage_path
+  )
+  INTO v_storage_exists;
+
+  IF v_storage_exists THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'photo_upload_storage_object_exists';
+  END IF;
+
   UPDATE private.photo_upload_operations AS operation
   SET
     status = 'uploading',
     upload_lease_until = LEAST(
       operation.expires_at,
       v_now + INTERVAL '10 minutes'
-    )
+    ),
+    upload_lease_token = pg_catalog.gen_random_uuid()
   WHERE operation.operation_id = p_operation_id
   RETURNING * INTO v_operation;
 
@@ -541,13 +734,14 @@ BEGIN
   SELECT
     v_operation.photo_id,
     v_operation.storage_path,
-    v_operation.upload_lease_until;
+    v_operation.upload_lease_until,
+    v_operation.upload_lease_token;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.begin_photo_upload(uuid)
+REVOKE ALL ON FUNCTION public.begin_photo_upload(uuid, uuid)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.begin_photo_upload(uuid)
+GRANT EXECUTE ON FUNCTION public.begin_photo_upload(uuid, uuid)
   TO service_role;
 
 CREATE FUNCTION public.confirm_photo_upload(
@@ -585,11 +779,13 @@ BEGIN
 
   v_now := pg_catalog.clock_timestamp();
 
-  IF v_operation.expires_at <= v_now
-     OR (
-       v_operation.status = 'uploading'
-       AND v_operation.upload_lease_until <= v_now
-     ) THEN
+  IF (
+    v_operation.status = 'uploading'
+    AND v_operation.upload_lease_until + INTERVAL '5 minutes' <= v_now
+  ) OR (
+    v_operation.status = 'confirmed'
+    AND v_operation.expires_at + INTERVAL '5 minutes' <= v_now
+  ) THEN
     RAISE EXCEPTION USING
       ERRCODE = 'P0001',
       MESSAGE = 'photo_upload_operation_expired';
@@ -621,6 +817,7 @@ BEGIN
   SET
     status = 'confirmed',
     upload_lease_until = NULL,
+    upload_lease_token = NULL,
     storage_confirmed_at = v_now,
     output_bytes = v_output_bytes
   WHERE operation.operation_id = p_operation_id;
@@ -648,6 +845,7 @@ DECLARE
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_storage_exists boolean;
   v_new_status text;
+  v_cleanup_available_at timestamptz;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role'
      OR p_operation_id IS NULL
@@ -696,7 +894,13 @@ BEGIN
   INTO v_storage_exists;
 
   v_new_status := CASE
-    WHEN v_operation.expires_at <= v_now THEN 'expired'
+    WHEN (
+      v_operation.status = 'uploading'
+      AND v_operation.upload_lease_until + INTERVAL '5 minutes' <= v_now
+    ) OR (
+      v_operation.status = 'reserved'
+      AND v_operation.expires_at + INTERVAL '5 minutes' <= v_now
+    ) THEN 'expired'
     ELSE 'failed'
   END;
 
@@ -704,15 +908,40 @@ BEGIN
   SET
     status = v_new_status,
     upload_lease_until = NULL,
+    upload_lease_token = NULL,
     failure_code = CASE
       WHEN v_new_status = 'failed' THEN p_failure_code
       ELSE NULL
     END
   WHERE operation.operation_id = p_operation_id;
 
-  IF v_storage_exists THEN
-    INSERT INTO private.photo_storage_cleanup (operation_id)
-    VALUES (p_operation_id)
+  IF v_operation.status = 'uploading' THEN
+    v_cleanup_available_at :=
+      v_operation.upload_lease_until + INTERVAL '5 minutes';
+    INSERT INTO private.photo_storage_cleanup (
+      operation_id,
+      available_at
+    )
+    VALUES (p_operation_id, v_cleanup_available_at)
+    ON CONFLICT DO NOTHING;
+  ELSIF v_operation.status = 'confirmed' THEN
+    v_cleanup_available_at :=
+      v_operation.expires_at + INTERVAL '5 minutes';
+    INSERT INTO private.photo_storage_cleanup (
+      operation_id,
+      available_at
+    )
+    VALUES (p_operation_id, v_cleanup_available_at)
+    ON CONFLICT DO NOTHING;
+  ELSIF v_storage_exists THEN
+    INSERT INTO private.photo_storage_cleanup (
+      operation_id,
+      available_at
+    )
+    VALUES (
+      p_operation_id,
+      v_operation.expires_at + INTERVAL '5 minutes'
+    )
     ON CONFLICT DO NOTHING;
   END IF;
 
@@ -870,7 +1099,7 @@ BEGIN
   END IF;
 
   IF v_operation.status <> 'confirmed'
-     OR v_operation.expires_at <= v_now THEN
+     OR v_operation.expires_at + INTERVAL '5 minutes' <= v_now THEN
     RAISE EXCEPTION USING
       ERRCODE = 'P0001',
       MESSAGE = 'photo_upload_not_confirmed_or_expired';
@@ -942,7 +1171,8 @@ BEGIN
   SET
     status = 'completed',
     completed_at = v_now,
-    upload_lease_until = NULL
+    upload_lease_until = NULL,
+    upload_lease_token = NULL
   WHERE operation.operation_id = p_operation_id;
 
   RETURN QUERY
@@ -1026,13 +1256,20 @@ BEGIN
   UPDATE private.photo_upload_operations AS operation
   SET
     status = 'cancelled',
-    upload_lease_until = NULL
+    upload_lease_until = NULL,
+    upload_lease_token = NULL
   WHERE operation.operation_id = p_operation_id
   RETURNING * INTO v_operation;
 
   IF v_operation.storage_confirmed_at IS NOT NULL THEN
-    INSERT INTO private.photo_storage_cleanup (operation_id)
-    VALUES (p_operation_id)
+    INSERT INTO private.photo_storage_cleanup (
+      operation_id,
+      available_at
+    )
+    VALUES (
+      p_operation_id,
+      v_operation.expires_at + INTERVAL '5 minutes'
+    )
     ON CONFLICT DO NOTHING;
   END IF;
 
@@ -1165,10 +1402,14 @@ BEGIN
     lease_expires_at = NULL
   WHERE cleanup.attempt_count >= 5
     AND (
-      cleanup.status IN ('pending', 'retry')
+      (
+        cleanup.status IN ('pending', 'retry')
+        AND cleanup.available_at <= pg_catalog.clock_timestamp()
+      )
       OR (
         cleanup.status = 'leased'
         AND cleanup.lease_expires_at <= pg_catalog.clock_timestamp()
+        AND cleanup.available_at <= pg_catalog.clock_timestamp()
       )
     );
 
@@ -1185,6 +1426,7 @@ BEGIN
         OR (
           cleanup.status = 'leased'
           AND cleanup.lease_expires_at <= pg_catalog.clock_timestamp()
+          AND cleanup.available_at <= pg_catalog.clock_timestamp()
         )
       )
       AND (
@@ -1272,7 +1514,8 @@ BEGIN
   SELECT cleanup.*
   INTO v_job
   FROM private.photo_storage_cleanup AS cleanup
-  WHERE cleanup.cleanup_id = p_cleanup_id;
+  WHERE cleanup.cleanup_id = p_cleanup_id
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION USING
@@ -1282,6 +1525,21 @@ BEGIN
 
   IF v_job.status = 'complete' THEN
     RETURN;
+  END IF;
+
+  IF v_job.status <> 'leased'
+     OR v_job.lease_token <> p_lease_token
+     OR v_job.lease_expires_at <= pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'photo_cleanup_lease_invalid';
+  END IF;
+
+  IF v_job.operation_id IS NOT NULL
+     AND v_job.available_at > pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'P0001',
+      MESSAGE = 'photo_cleanup_safety_window_active';
   END IF;
 
   IF v_job.photo_id IS NOT NULL THEN
@@ -1313,24 +1571,6 @@ BEGIN
     END IF;
 
     v_storage_path := v_operation.storage_path;
-  END IF;
-
-  SELECT cleanup.*
-  INTO v_job
-  FROM private.photo_storage_cleanup AS cleanup
-  WHERE cleanup.cleanup_id = p_cleanup_id
-  FOR UPDATE;
-
-  IF v_job.status = 'complete' THEN
-    RETURN;
-  END IF;
-
-  IF v_job.status <> 'leased'
-     OR v_job.lease_token <> p_lease_token
-     OR v_job.lease_expires_at <= pg_catalog.clock_timestamp() THEN
-    RAISE EXCEPTION USING
-      ERRCODE = 'P0001',
-      MESSAGE = 'photo_cleanup_lease_invalid';
   END IF;
 
   IF EXISTS (

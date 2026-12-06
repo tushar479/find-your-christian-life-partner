@@ -85,7 +85,7 @@ SELECT ok(
 SELECT ok(
   NOT has_function_privilege(
     'authenticated',
-    'public.begin_photo_upload(uuid)',
+    'public.begin_photo_upload(uuid,uuid)',
     'EXECUTE'
   )
   AND NOT has_function_privilege(
@@ -101,6 +101,11 @@ SELECT ok(
   AND NOT has_function_privilege(
     'authenticated',
     'public.claim_photo_cleanup(integer)',
+    'EXECUTE'
+  )
+  AND NOT has_function_privilege(
+    'authenticated',
+    'public.discover_expired_photo_uploads(integer)',
     'EXECUTE'
   ),
   'service-role upload and cleanup functions are not executable by members'
@@ -109,7 +114,7 @@ SELECT ok(
 SELECT ok(
   has_function_privilege(
     'service_role',
-    'public.begin_photo_upload(uuid)',
+    'public.begin_photo_upload(uuid,uuid)',
     'EXECUTE'
   )
   AND has_function_privilege(
@@ -125,6 +130,11 @@ SELECT ok(
   AND has_function_privilege(
     'service_role',
     'public.claim_photo_cleanup(integer)',
+    'EXECUTE'
+  )
+  AND has_function_privilege(
+    'service_role',
+    'public.discover_expired_photo_uploads(integer)',
     'EXECUTE'
   ),
   'trusted service role has only the required upload and cleanup RPC grants'
@@ -282,6 +292,22 @@ SELECT throws_ok(
   'a member cannot hold two active upload reservations'
 );
 
+RESET ROLE;
+SELECT throws_ok(
+  $$UPDATE public.photos
+    SET user_id = '44000000-0000-0000-0000-000000000002'
+    WHERE id = (
+      SELECT photo.id
+      FROM public.photos AS photo
+      WHERE photo.user_id =
+        '44000000-0000-0000-0000-000000000002'
+      LIMIT 1
+    )$$,
+  'P0001',
+  'photo_owner_immutable',
+  'photo ownership cannot be changed after metadata creation'
+);
+
 SELECT set_config(
   'request.jwt.claim.sub',
   '44000000-0000-0000-0000-000000000002',
@@ -336,6 +362,134 @@ SELECT lives_ok(
       )
     )$$,
   'trusted server begins the reserved upload'
+);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.begin_photo_upload(
+      (
+        SELECT operation.operation_id
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000001'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000001'
+      )
+    )$$,
+  'P0001',
+  'photo_upload_begin_already_claimed',
+  'a competing begin request cannot start a second Storage writer'
+);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.begin_photo_upload(
+      (
+        SELECT operation.operation_id
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000001'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000001'
+      ),
+      (
+        SELECT operation.upload_lease_token
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000001'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000001'
+      )
+    )$$,
+  'P0001',
+  'photo_upload_begin_already_claimed',
+  'replaying the active lease token cannot authorize another writer'
+);
+
+SELECT set_config(
+  'test.original_upload_lease_token',
+  (
+    SELECT operation.upload_lease_token::text
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.user_id =
+      '44000000-0000-0000-0000-000000000001'
+      AND operation.idempotency_key =
+        '44100000-0000-0000-0000-000000000001'
+  ),
+  true
+);
+UPDATE private.photo_upload_operations AS operation
+SET
+  expires_at = pg_catalog.clock_timestamp() - INTERVAL '1 minute',
+  upload_lease_until = pg_catalog.clock_timestamp() - INTERVAL '6 minutes'
+WHERE operation.user_id = '44000000-0000-0000-0000-000000000001'
+  AND operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000001';
+
+SELECT lives_ok(
+  $$SELECT * FROM public.begin_photo_upload(
+      (
+        SELECT operation.operation_id
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000001'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000001'
+      ),
+      (
+        SELECT operation.upload_lease_token
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000001'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000001'
+      )
+    )$$,
+  'an interrupted upload can recover after its lease and safety grace expire'
+);
+
+SELECT ok(
+  (
+    SELECT operation.upload_lease_token::text
+      <> pg_catalog.current_setting('test.original_upload_lease_token')
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.user_id =
+      '44000000-0000-0000-0000-000000000001'
+      AND operation.idempotency_key =
+        '44100000-0000-0000-0000-000000000001'
+  ),
+  'interrupted upload recovery rotates the lease token'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '44000000-0000-0000-0000-000000000001',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'authenticated',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"44000000-0000-0000-0000-000000000001","role":"authenticated"}',
+  true
+);
+SELECT is(
+  (
+    SELECT reservation.operation_status
+    FROM public.reserve_own_photo_upload(
+      '44100000-0000-0000-0000-000000000001'
+    ) AS reservation
+  ),
+  'uploading',
+  'repeated reservation status checks return the current operation idempotently'
+);
+SELECT set_config('request.jwt.claim.sub', '', true);
+SELECT set_config('request.jwt.claim.role', 'service_role', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
 );
 
 INSERT INTO storage.objects (bucket_id, name, metadata)
@@ -867,6 +1021,521 @@ SELECT is(
   ),
   2,
   'reclaiming a cleanup job increments its bounded attempt count'
+);
+
+RESET ROLE;
+INSERT INTO private.photo_upload_operations (
+  operation_id,
+  user_id,
+  photo_id,
+  storage_path,
+  idempotency_key,
+  created_at,
+  status,
+  expires_at
+)
+SELECT
+  pg_catalog.gen_random_uuid(),
+  members.user_id,
+  pg_catalog.md5(
+    'phase-4c-discovery-' || positions.position::text
+  )::uuid,
+  members.user_id::text || '/'
+    || pg_catalog.md5(
+      'phase-4c-discovery-' || positions.position::text
+    )::uuid::text
+    || '.webp',
+  pg_catalog.gen_random_uuid(),
+  pg_catalog.clock_timestamp() - INTERVAL '20 minutes',
+  'reserved',
+  pg_catalog.clock_timestamp() - INTERVAL '10 minutes'
+FROM pg_catalog.generate_series(1, 3) AS positions(position)
+CROSS JOIN (
+  VALUES
+    (1, '44000000-0000-0000-0000-000000000001'::uuid),
+    (2, '44000000-0000-0000-0000-000000000002'::uuid),
+    (3, '44000000-0000-0000-0000-000000000004'::uuid)
+) AS members(position, user_id)
+WHERE positions.position = members.position;
+
+INSERT INTO private.photo_upload_operations (
+  operation_id,
+  user_id,
+  photo_id,
+  storage_path,
+  idempotency_key,
+  created_at,
+  status,
+  expires_at,
+  upload_lease_until,
+  upload_lease_token
+)
+VALUES (
+  '44500000-0000-0000-0000-000000000001',
+  '44000000-0000-0000-0000-000000000003',
+  '44500000-0000-0000-0000-000000000003',
+  '44000000-0000-0000-0000-000000000003/44500000-0000-0000-0000-000000000003.webp',
+  '44500000-0000-0000-0000-000000000003',
+  pg_catalog.clock_timestamp() - INTERVAL '20 minutes',
+  'uploading',
+  pg_catalog.clock_timestamp() - INTERVAL '1 minute',
+  pg_catalog.clock_timestamp() + INTERVAL '10 minutes',
+  pg_catalog.gen_random_uuid()
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'service_role',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+SELECT is(
+  public.discover_expired_photo_uploads(2),
+  2,
+  'expired operation discovery is bounded and requires no member request'
+);
+
+SELECT ok(
+  (
+    SELECT pg_catalog.count(*) = 2
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.status = 'expired'
+  ),
+  'bounded discovery expires exactly the selected reserved operations'
+);
+
+SELECT is(
+  public.discover_expired_photo_uploads(20),
+  1,
+  'a repeated discovery batch processes remaining eligible operations once'
+);
+
+SELECT is(
+  public.discover_expired_photo_uploads(20),
+  0,
+  'repeated discovery is idempotent when no operations remain'
+);
+
+SELECT is(
+  (
+    SELECT operation.status
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.operation_id =
+      '44500000-0000-0000-0000-000000000001'
+  ),
+  'uploading',
+  'expired discovery respects an active upload lease'
+);
+
+UPDATE private.photo_upload_operations AS operation
+SET upload_lease_until = pg_catalog.clock_timestamp() - INTERVAL '6 minutes'
+WHERE operation.operation_id = '44500000-0000-0000-0000-000000000001';
+
+SELECT is(
+  public.discover_expired_photo_uploads(20),
+  1,
+  'expired discovery transitions an abandoned upload after its safety grace'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM private.photo_storage_cleanup AS cleanup
+    WHERE cleanup.operation_id =
+      '44500000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'discovery queues one cleanup job for an upload that may have started'
+);
+
+SELECT is(
+  public.discover_expired_photo_uploads(20),
+  0,
+  'repeated upload discovery does not transition the same operation again'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM private.photo_storage_cleanup AS cleanup
+    WHERE cleanup.operation_id =
+      '44500000-0000-0000-0000-000000000001'
+  ),
+  1,
+  'repeated discovery keeps cleanup queue insertion idempotent'
+);
+
+UPDATE public.profiles
+SET profile_status = 'draft'
+WHERE user_id = '44000000-0000-0000-0000-000000000004';
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '44000000-0000-0000-0000-000000000004',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'authenticated',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"44000000-0000-0000-0000-000000000004","role":"authenticated"}',
+  true
+);
+
+SELECT lives_ok(
+  $$SELECT * FROM public.reserve_own_photo_upload(
+      '44100000-0000-0000-0000-000000000008'
+    )$$,
+  'an upload lease test reservation can be created'
+);
+
+RESET ROLE;
+UPDATE private.photo_upload_operations AS operation
+SET
+  status = 'uploading',
+  expires_at = pg_catalog.clock_timestamp() - INTERVAL '1 minute',
+  upload_lease_until = pg_catalog.clock_timestamp() + INTERVAL '1 minute',
+  upload_lease_token = pg_catalog.gen_random_uuid()
+WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+  AND operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000008';
+
+RESET ROLE;
+INSERT INTO storage.objects (bucket_id, name, metadata)
+SELECT
+  'profile-photos',
+  operation.storage_path,
+  pg_catalog.jsonb_build_object(
+    'mimetype',
+    'image/webp',
+    'size',
+    950000
+  )
+FROM private.photo_upload_operations AS operation
+WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+  AND operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000008';
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'service_role',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+SELECT is(
+  public.confirm_photo_upload(
+    (
+      SELECT operation.operation_id
+      FROM private.photo_upload_operations AS operation
+      WHERE operation.user_id =
+        '44000000-0000-0000-0000-000000000004'
+        AND operation.idempotency_key =
+          '44100000-0000-0000-0000-000000000008'
+    )
+  ),
+  950000::bigint,
+  'safe reconciliation can confirm an object during upload grace'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '44000000-0000-0000-0000-000000000004',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'authenticated',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"44000000-0000-0000-0000-000000000004","role":"authenticated"}',
+  true
+);
+SELECT throws_ok(
+  $$SELECT * FROM public.reserve_own_photo_upload(
+      '44100000-0000-0000-0000-000000000009'
+    )$$,
+  'P0001',
+  'photo_upload_in_progress',
+  'active upload lease and grace protect a reservation from expiry'
+);
+
+RESET ROLE;
+UPDATE private.photo_upload_operations AS operation
+SET
+  status = 'uploading',
+  upload_lease_until =
+    pg_catalog.clock_timestamp() - INTERVAL '6 minutes',
+  upload_lease_token = pg_catalog.gen_random_uuid()
+WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+  AND operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000008';
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'service_role',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+SELECT throws_ok(
+  $$SELECT * FROM public.begin_photo_upload(
+      (
+        SELECT operation.operation_id
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000004'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000008'
+      )
+    )$$,
+  'P0001',
+  'photo_upload_operation_expired',
+  'no new upload begins after the active lease expires'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '44000000-0000-0000-0000-000000000004',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'authenticated',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"44000000-0000-0000-0000-000000000004","role":"authenticated"}',
+  true
+);
+SELECT lives_ok(
+  $$SELECT * FROM public.reserve_own_photo_upload(
+      '44100000-0000-0000-0000-000000000009'
+    )$$,
+  'upload expires only after lease and bounded grace have elapsed'
+);
+
+RESET ROLE;
+INSERT INTO storage.objects (bucket_id, name, metadata)
+SELECT
+  'profile-photos',
+  operation.storage_path,
+  pg_catalog.jsonb_build_object(
+    'mimetype',
+    'image/webp',
+    'size',
+    950000
+  )
+FROM private.photo_upload_operations AS operation
+WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+  AND operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000009';
+
+SELECT set_config('request.jwt.claim.sub', '', true);
+SELECT set_config('request.jwt.claim.role', 'service_role', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+SELECT throws_ok(
+  $$SELECT * FROM public.begin_photo_upload(
+      (
+        SELECT operation.operation_id
+        FROM private.photo_upload_operations AS operation
+        WHERE operation.user_id =
+          '44000000-0000-0000-0000-000000000004'
+          AND operation.idempotency_key =
+            '44100000-0000-0000-0000-000000000009'
+      )
+    )$$,
+  'P0001',
+  'photo_upload_storage_object_exists',
+  'begin rejects a pre-existing Storage object instead of authorizing overwrite'
+);
+DELETE FROM storage.objects
+WHERE bucket_id = 'profile-photos'
+  AND name = (
+    SELECT operation.storage_path
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+      AND operation.idempotency_key =
+        '44100000-0000-0000-0000-000000000009'
+  );
+
+SELECT ok(
+  EXISTS (
+    SELECT 1
+    FROM private.photo_storage_cleanup AS cleanup
+    JOIN private.photo_upload_operations AS operation
+      ON operation.operation_id = cleanup.operation_id
+    WHERE operation.idempotency_key =
+      '44100000-0000-0000-0000-000000000008'
+  ),
+  'expired upload creates cleanup eligibility for late-arriving Storage objects'
+);
+
+RESET ROLE;
+DELETE FROM storage.objects
+WHERE bucket_id = 'profile-photos'
+  AND name = (
+    SELECT operation.storage_path
+    FROM private.photo_upload_operations AS operation
+    WHERE operation.idempotency_key =
+      '44100000-0000-0000-0000-000000000008'
+  );
+
+INSERT INTO storage.objects (bucket_id, name, metadata)
+SELECT
+  'profile-photos',
+  operation.storage_path,
+  pg_catalog.jsonb_build_object(
+    'mimetype',
+    'image/webp',
+    'size',
+    950000
+  )
+FROM private.photo_upload_operations AS operation
+WHERE operation.idempotency_key =
+  '44100000-0000-0000-0000-000000000008';
+
+UPDATE private.photo_storage_cleanup AS cleanup
+SET available_at = pg_catalog.clock_timestamp() + INTERVAL '10 minutes'
+WHERE cleanup.operation_id = (
+  SELECT operation.operation_id
+  FROM private.photo_upload_operations AS operation
+  WHERE operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000008'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'service_role',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+SELECT lives_ok(
+  $$SELECT * FROM public.claim_photo_cleanup(20)$$,
+  'cleanup worker can scan while upload reconciliation is still waiting'
+);
+
+SELECT is(
+  (
+    SELECT cleanup.status
+    FROM private.photo_storage_cleanup AS cleanup
+    JOIN private.photo_upload_operations AS operation
+      ON operation.operation_id = cleanup.operation_id
+    WHERE operation.idempotency_key =
+      '44100000-0000-0000-0000-000000000008'
+  ),
+  'pending',
+  'late-arriving object cleanup waits for the safety window'
+);
+
+UPDATE private.photo_storage_cleanup AS cleanup
+SET available_at = pg_catalog.clock_timestamp()
+WHERE cleanup.operation_id = (
+  SELECT operation.operation_id
+  FROM private.photo_upload_operations AS operation
+  WHERE operation.idempotency_key =
+    '44100000-0000-0000-0000-000000000008'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'service_role',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+);
+
+UPDATE private.photo_storage_cleanup AS cleanup
+SET
+  status = 'leased',
+  attempt_count = 1,
+  lease_token =
+    '00000000-0000-0000-0000-000000000001',
+  lease_expires_at = pg_catalog.clock_timestamp() - INTERVAL '1 minute'
+WHERE cleanup.operation_id = (
+  SELECT operation.operation_id
+  FROM private.photo_upload_operations AS operation
+  WHERE operation.user_id = '44000000-0000-0000-0000-000000000004'
+    AND operation.status = 'failed'
+);
+
+SELECT lives_ok(
+  $$SELECT * FROM public.claim_photo_cleanup(20)$$,
+  'another cleanup worker can reclaim an expired concurrent lease'
+);
+
+SELECT throws_ok(
+  $$SELECT public.complete_photo_cleanup(
+      (
+        SELECT cleanup.cleanup_id
+        FROM private.photo_storage_cleanup AS cleanup
+        WHERE cleanup.operation_id = (
+          SELECT operation.operation_id
+          FROM private.photo_upload_operations AS operation
+          WHERE operation.user_id =
+            '44000000-0000-0000-0000-000000000004'
+            AND operation.status = 'failed'
+        )
+      ),
+      (
+        '00000000-0000-0000-0000-000000000001'
+      )
+    )$$,
+  'P0001',
+  'photo_cleanup_lease_invalid',
+  'cleanup completion rejects stale leases'
 );
 
 SELECT * FROM finish();
