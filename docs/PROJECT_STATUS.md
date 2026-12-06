@@ -1,6 +1,6 @@
 # Project Status
 
-Last updated: December 1, 2026
+Last updated: December 6, 2026
 
 ## Current Phase
 
@@ -12,8 +12,9 @@ designed, statically reviewed, and committed. It passed a dry run against
 the hosted Supabase DEV project and has been deployed there. This is a
 database foundation only; profile submission is not operational. Phase 4B —
 Phone Verification is complete and live-tested in the hosted Supabase DEV
-project. The next development milestone is **Phase 4C — Profile Photo Upload
-and Processing**.
+project. Phase 4C — Profile Photo Upload and Processing is implemented and
+DEV-tested, with additional validation and production-readiness work still
+pending.
 
 Phase 1 — Completed  
 Phase 2 — Completed  
@@ -21,7 +22,7 @@ Phase 3 — Completed
 Profile Summary / Review — Completed
 Phase 4A database/security foundation — Deployed to DEV
 Phase 4B phone verification — **COMPLETED AND LIVE-TESTED IN SUPABASE DEV**
-Phase 4C profile photo upload and processing — Not implemented
+Phase 4C profile photo upload and processing — **IMPLEMENTED AND DEV-TESTED; VALIDATION PENDING**
 
 The seven onboarding data-entry steps are complete:
 
@@ -345,6 +346,51 @@ DEV functionality is complete; production readiness is pending. Remaining
 Phase 4B production work is listed under Phone Verification in
 **Not Yet Implemented**.
 
+### Phase 4C Profile Photo Upload and Processing
+
+**Status: IMPLEMENTED AND DEV-TESTED; PRODUCTION VALIDATION PENDING**
+
+Completed work:
+
+- [x] Phase 4C-1 image processing: Sharp; JPEG/PNG/WebP validation; source
+  size and pixel limits; WebP conversion; EXIF/GPS removal; 1 MB output limit;
+  server-only processing
+- [x] Phase 4C-2A database foundation deployed to Supabase DEV: private upload
+  operations, trusted reservations, photo finalization, five-photo limit,
+  cleanup queue, and primary-photo management
+- [x] Phase 4C-2A.1 upload recovery deployed to Supabase DEV: processing
+  leases, upload lease tokens, idempotency, restart-safe recovery, Storage
+  reconciliation, and expiry discovery
+- [x] Phase 4C-2B trusted upload backend implemented and DEV-tested:
+  authenticated streaming upload API, Sharp integration, private no-overwrite
+  Storage uploads, database finalization, private signed previews, and
+  protected cleanup endpoint
+- [x] Phase 4C-3 member-facing photo management UI implemented and DEV-tested:
+  upload, view, primary selection, removal, review status, private previews,
+  and Profile Summary navigation
+- [x] Phase 4C-4 photo RPC security hardening deployed to Supabase DEV:
+  confirmed-email, member-role, account/profile eligibility, and active photo
+  ownership checks; restricted RPC execution; DEV cleanup batch limit of one
+
+Photo replacement and reordering are not included in the Phase 4C MVP.
+
+Verified live DEV tests passed:
+
+- Authenticated photo upload
+- PNG-to-WebP conversion
+- Private Storage object creation and photo metadata creation
+- First-photo primary assignment, second-photo upload, and primary switching
+- Photo removal and persistence after refresh
+- Private signed preview generation and signed image delivery
+- Unauthenticated preview request denied
+- Physical Storage cleanup in one attempt; cleanup job completed
+- Removed Storage object deleted and `storage_deleted_at` recorded
+- Remaining primary photo preserved
+
+The unauthenticated preview request was denied; its specific error category
+was not verified. Remaining Phase 4C validation is listed under
+**Not Yet Implemented**.
+
 ### Phase 1 Onboarding
 
 - [x] Implemented, live-tested, and committed Basic Information
@@ -581,19 +627,20 @@ After logout, protected account pages are no longer accessible without signing i
 - [ ] Define OTP challenge retention and cleanup
 - [ ] Complete production security testing
 
-### Profile Photos
+### Phase 4C Photo Validation
 
-- [ ] Photo upload UI
-- [ ] Trusted image-processing runtime
-- [ ] Image cropping, compression, orientation correction, and EXIF/GPS removal
-- [ ] Secure photo delivery
-- [ ] Primary-photo selection and photo replacement/removal UI
-- [ ] Admin photo-review UI
-- [ ] Member-visible approved photos
+- [ ] Live cross-member photo access denial
+- [ ] Upload concurrency testing
+- [ ] Crash-recovery integration testing
+- [ ] Full Phase 4C SQL security tests
+- [ ] Two-session database concurrency tests
+- [ ] Cleanup failure and retry testing
+- [ ] Production hosting and Sharp compatibility
 
-The private `profile-photos` bucket and photo metadata/security foundation
-are deployed. Direct authenticated uploads to the final bucket remain
-disabled until a trusted processing runtime is selected.
+The Phase 4C implementation and listed DEV tests are complete, but these
+validation items remain pending. The temporary local testing files in
+`app/dev/photo-upload-test/` remain untracked and must be removed before
+final production preparation. They were not removed as part of this update.
 
 ### Member and Identity Verification
 
@@ -626,6 +673,7 @@ configured.
 ### Matching
 
 - [ ] Public/member discovery
+- [ ] Approved-photo visibility in member discovery
 - [ ] Search
 - [ ] Interest requests
 - [ ] Accept/decline interests
@@ -693,24 +741,19 @@ and DEV deployment do not replace the deferred runtime tests listed above.
 
 ---
 
-## Next Development Milestone
+## Next Development Milestones
 
-### Phase 4C — Profile Photo Upload and Processing
+Phase 4C implementation is complete and DEV-tested. Its remaining validation
+is listed under **Not Yet Implemented**. Phase numbering and sequencing for
+the following work are not finalized; these milestones are proposed:
 
-**Status: NOT IMPLEMENTED**
-
-Planned work:
-
-- Select a trusted image-processing runtime
-- Validate JPEG, PNG, and WebP source images
-- Correct image orientation
-- Convert images to WebP
-- Compress processed images to a target size of 1 MB or less
-- Remove EXIF/GPS metadata
-- Integrate uploads with private Supabase Storage
-- Implement primary-photo selection
-- Implement photo replacement and removal
-- Integrate with photo review
+- **Proposed:** Consent acceptance, declarations, and withdrawal UI
+- **Proposed:** Membership payment integration and checkout
+- **Proposed:** Final profile submission
+- **Proposed:** Public landing page
+- **Proposed:** Admin dashboard
+- **Proposed:** Member discovery and matchmaking
+- **Proposed:** Member interactions and messaging
 
 ---
 
