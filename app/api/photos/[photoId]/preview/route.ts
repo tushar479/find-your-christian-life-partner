@@ -8,6 +8,17 @@ import {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATABASE_ERROR_CODE_PATTERN = /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/;
+const PREVIEW_ELIGIBLE_ACCOUNT_STATUSES = ["pending", "active"];
+const PREVIEW_ELIGIBLE_PROFILE_STATUSES = [
+  "draft",
+  "incomplete",
+  "payment_pending",
+  "changes_required",
+  "under_review",
+  "approved",
+  "rejected",
+  "suspended",
+];
 
 function sanitizedDatabaseErrorCode(code: string | undefined): string {
   const normalizedCode = code?.toUpperCase();
@@ -124,10 +135,12 @@ export async function GET(
       adminCheckResult.data ||
       !accountResult.data ||
       accountResult.data.id !== access.userId ||
-      accountResult.data.account_status !== "pending" ||
+      !PREVIEW_ELIGIBLE_ACCOUNT_STATUSES.includes(
+        accountResult.data.account_status,
+      ) ||
       !profileResult.data ||
       profileResult.data.user_id !== access.userId ||
-      !["draft", "changes_required"].includes(
+      !PREVIEW_ELIGIBLE_PROFILE_STATUSES.includes(
         profileResult.data.profile_status,
       )
     ) {

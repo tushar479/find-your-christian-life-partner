@@ -32,7 +32,13 @@ interface QueryState {
   adminClientCalls: number;
   adminAvailable: boolean;
   memberRpcCalls: string[];
+  memberRpcArguments: Array<{
+    name: string;
+    args: Record<string, unknown> | undefined;
+  }>;
   adminRpcCalls: string[];
+  revalidatedPaths: string[];
+  photoActionErrors: Partial<Record<string, string>>;
   authenticatedQueries: Array<{
     table: PhotoLookupTable;
     columns: string;
@@ -75,7 +81,10 @@ const state: QueryState = {
   adminClientCalls: 0,
   adminAvailable: true,
   memberRpcCalls: [],
+  memberRpcArguments: [],
   adminRpcCalls: [],
+  revalidatedPaths: [],
+  photoActionErrors: {},
   authenticatedQueries: [],
   adminQueries: [],
   accountStatus: "pending",
@@ -108,7 +117,10 @@ function resetState() {
   state.adminClientCalls = 0;
   state.adminAvailable = true;
   state.memberRpcCalls = [];
+  state.memberRpcArguments = [];
   state.adminRpcCalls = [];
+  state.revalidatedPaths = [];
+  state.photoActionErrors = {};
   state.authenticatedQueries = [];
   state.adminQueries = [];
   state.accountStatus = "pending";
@@ -142,8 +154,9 @@ function authenticatedAccess(userId = memberId) {
     status: "authenticated",
     userId,
     supabase: {
-      rpc: async (name: string) => {
+      rpc: async (name: string, args?: Record<string, unknown>) => {
         state.memberRpcCalls.push(name);
+        state.memberRpcArguments.push({ name, args });
         if (name === "is_current_user_admin") {
           return state.adminCheckError
             ? rpcResult(null, state.adminCheckError)
@@ -176,6 +189,12 @@ function authenticatedAccess(userId = memberId) {
               operation_status: "completed",
             },
           ]);
+        }
+        if (name === "set_own_primary_photo" || name === "remove_own_photo") {
+          const errorMessage = state.photoActionErrors[name];
+          return errorMessage
+            ? rpcResult(null, { message: errorMessage })
+            : rpcResult(null);
         }
         return rpcResult(null, { message: "unexpected_member_rpc" });
       },
@@ -334,6 +353,16 @@ installModuleMock("@/lib/onboarding/auth", {
     state.authCalls += 1;
     return state.access;
   },
+  requireOnboardingPageAccess: async () => {
+    state.authCalls += 1;
+    if (state.access.status === "unauthenticated") {
+      throw new Error("redirect to login");
+    }
+    if (state.access.status === "email-unconfirmed") {
+      throw new Error("redirect to account");
+    }
+    return state.access;
+  },
 });
 installModuleMock("@/lib/supabase/admin", {
   createAdminClient: () => {
@@ -355,10 +384,28 @@ installModuleMock("@/lib/photos/processing", {
     };
   },
 });
+installModuleMock("next/cache", {
+  revalidatePath: (path: string) => {
+    state.revalidatedPaths.push(path);
+  },
+});
+installModuleMock("next/navigation", {
+  useRouter: () => ({ refresh() {} }),
+});
+installModuleMock("next/link", {
+  default: () => null,
+});
+installModuleMock("next/image", {
+  default: () => null,
+});
 
 const uploadRoutePromise = import("../../app/api/photos/route");
 const previewRoutePromise = import("../../app/api/photos/[photoId]/preview/route");
 const cleanupRoutePromise = import("../../app/api/internal/photo-cleanup/route");
+const photoActionsPromise = import("../../app/onboarding/photos/actions");
+const photoManagementClientPromise = import(
+  "../../app/onboarding/photos/_components/photo-management-client"
+);
 
 const validMultipart = (() => {
   const boundary = "route-security-test";
@@ -649,10 +696,10 @@ test("preview fails closed when the admin-check RPC fails", async () => {
   assert.equal(logs.join("").includes("private database details"), false);
 });
 
-test("preview rejects accounts that are not pending", async () => {
+test("preview rejects suspended accounts before signing", async () => {
   const { GET } = await previewRoutePromise;
   resetState();
-  state.accountStatus = "active";
+  state.accountStatus = "suspended";
 
   const response = await GET(
     new Request("https://app.example.test"),
@@ -663,18 +710,47 @@ test("preview rejects accounts that are not pending", async () => {
   assert.equal(state.adminClientCalls, 0);
 });
 
-test("preview rejects profiles that are not editable", async () => {
+test("preview allows eligible read-only profiles without broadening suspended accounts", async () => {
   const { GET } = await previewRoutePromise;
-  resetState();
-  state.profileStatus = "approved";
+  for (const profileStatus of [
+    "under_review",
+    "approved",
+    "rejected",
+    "suspended",
+  ]) {
+    resetState();
+    state.accountStatus = "active";
+    state.profileStatus = profileStatus;
 
-  const response = await GET(
-    new Request("https://app.example.test"),
-    { params: Promise.resolve({ photoId }) },
-  );
+    const response = await GET(
+      new Request("https://app.example.test"),
+      { params: Promise.resolve({ photoId }) },
+    );
 
-  assert.equal(response.status, 403);
-  assert.equal(state.adminClientCalls, 0);
+    assert.equal(response.status, 200, profileStatus);
+    assert.equal(state.signedExpiry, 60, profileStatus);
+  }
+});
+
+test("preview rejects unsupported profile and inactive account states", async () => {
+  const { GET } = await previewRoutePromise;
+  for (const [accountStatus, profileStatus] of [
+    ["active", "unknown"],
+    ["deleted", "approved"],
+    ["deletion_requested", "approved"],
+  ]) {
+    resetState();
+    state.accountStatus = accountStatus;
+    state.profileStatus = profileStatus;
+
+    const response = await GET(
+      new Request("https://app.example.test"),
+      { params: Promise.resolve({ photoId }) },
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(state.adminClientCalls, 0);
+  }
 });
 
 test("preview logs only failed lookup names and sanitized error codes", async () => {
@@ -793,6 +869,218 @@ test("preview responses are not cacheable and do not expose Storage paths", asyn
   assert.equal(body.includes(storagePath), false);
   assert.equal(body.includes(processingLeaseToken), false);
   assert.equal(body.includes(uploadLeaseToken), false);
+});
+
+test("photo management capability states cover empty, one, five, and locked profiles", async () => {
+  const { photoCollectionState, photoManagementCapabilities } =
+    await photoManagementClientPromise;
+
+  assert.equal(photoCollectionState(0), "empty");
+  assert.equal(photoCollectionState(1), "active");
+  assert.deepEqual(photoManagementCapabilities(true, 0), {
+    canAddPhoto: true,
+    photoLimitReached: false,
+  });
+  assert.deepEqual(photoManagementCapabilities(true, 1), {
+    canAddPhoto: true,
+    photoLimitReached: false,
+  });
+  assert.deepEqual(photoManagementCapabilities(true, 5), {
+    canAddPhoto: false,
+    photoLimitReached: true,
+  });
+  assert.deepEqual(photoManagementCapabilities(false, 1), {
+    canAddPhoto: false,
+    photoLimitReached: false,
+  });
+});
+
+test("photo management maps file, upload, and review outcomes to safe messages", async () => {
+  const {
+    getUploadFeedback,
+    memberRejectionReason,
+    reviewStatusLabel,
+    validatePhotoFile,
+  } = await photoManagementClientPromise;
+
+  assert.match(validatePhotoFile(null) ?? "", /Choose a photo/);
+  assert.match(
+    validatePhotoFile({ type: "image/gif", size: 10 }) ?? "",
+    /JPEG, PNG, or WebP/,
+  );
+  assert.match(
+    validatePhotoFile({ type: "image/jpeg", size: 10_000_001 }) ?? "",
+    /10 MB/,
+  );
+  assert.equal(validatePhotoFile({ type: "image/webp", size: 500 }), null);
+
+  assert.equal(getUploadFeedback(201, "uploaded").kind, "success");
+  assert.equal(getUploadFeedback(202, "processing").kind, "pending");
+  assert.equal(getUploadFeedback(503, "unavailable").kind, "pending");
+  assert.match(
+    getUploadFeedback(409, "photo_limit_reached").message,
+    /maximum of five active photos/,
+  );
+  assert.match(
+    getUploadFeedback(422, "invalid_image").message,
+    /different photo/,
+  );
+
+  assert.equal(reviewStatusLabel("pending"), "Pending review");
+  assert.equal(reviewStatusLabel("approved"), "Approved");
+  assert.equal(reviewStatusLabel("rejected"), "Changes requested");
+  assert.equal(
+    memberRejectionReason("rejected", "Please choose a clearer photo."),
+    "Please choose a clearer photo.",
+  );
+  assert.equal(memberRejectionReason("approved", "private review note"), null);
+  assert.equal(memberRejectionReason("rejected", "   "), null);
+});
+
+test("photo removal requires confirmation before invoking its server action", async () => {
+  const { confirmPhotoRemoval } = await photoManagementClientPromise;
+  let actionCalls = 0;
+  const remove = async () => {
+    actionCalls += 1;
+    return { ok: true as const };
+  };
+
+  const cancelled = await confirmPhotoRemoval(
+    photoId,
+    () => false,
+    remove,
+  );
+  assert.deepEqual(cancelled, { cancelled: true });
+  assert.equal(actionCalls, 0);
+
+  const confirmed = await confirmPhotoRemoval(
+    photoId,
+    (message) => message.includes("cannot be undone"),
+    remove,
+  );
+  assert.deepEqual(confirmed, { ok: true });
+  assert.equal(actionCalls, 1);
+});
+
+test("photo actions require authenticated, confirmed, editable owner access", async () => {
+  const { setPrimaryPhotoAction, removePhotoAction } =
+    await photoActionsPromise;
+
+  resetState();
+  state.access = { status: "unauthenticated" };
+  await assert.rejects(() => setPrimaryPhotoAction(photoId));
+  assert.equal(state.memberRpcCalls.length, 0);
+
+  resetState();
+  state.access = { status: "email-unconfirmed", userId: memberId };
+  await assert.rejects(() => removePhotoAction(photoId));
+  assert.equal(state.memberRpcCalls.length, 0);
+
+  resetState();
+  state.accountStatus = "active";
+  const locked = await setPrimaryPhotoAction(photoId);
+  assert.deepEqual(locked, { ok: false, code: "profile_locked" });
+  assert.equal(state.memberRpcCalls.includes("set_own_primary_photo"), false);
+
+  resetState();
+  state.profileStatus = "approved";
+  const readOnlyProfile = await setPrimaryPhotoAction(photoId);
+  assert.deepEqual(readOnlyProfile, { ok: false, code: "profile_locked" });
+  assert.equal(state.memberRpcCalls.includes("set_own_primary_photo"), false);
+
+  resetState();
+  state.isCurrentUserAdmin = true;
+  const admin = await removePhotoAction(photoId);
+  assert.deepEqual(admin, { ok: false, code: "ineligible" });
+  assert.equal(state.memberRpcCalls.includes("remove_own_photo"), false);
+
+  resetState();
+  state.adminCheckError = {
+    code: "42501",
+    message: "private database details",
+  };
+  const unavailable = await setPrimaryPhotoAction(photoId);
+  assert.deepEqual(unavailable, { ok: false, code: "unavailable" });
+  assert.equal(state.memberRpcCalls.includes("set_own_primary_photo"), false);
+});
+
+test("photo actions scope reads to the authenticated owner and call only trusted RPCs", async () => {
+  const { setPrimaryPhotoAction, removePhotoAction } =
+    await photoActionsPromise;
+
+  resetState();
+  assert.deepEqual(await setPrimaryPhotoAction(photoId), { ok: true });
+  assert.deepEqual(
+    state.authenticatedQueries.map(({ table, columns, filters }) => ({
+      table,
+      columns,
+      filters,
+    })),
+    [
+      { table: "users", columns: "id, account_status", filters: { id: memberId } },
+      {
+        table: "profiles",
+        columns: "user_id, profile_status",
+        filters: { user_id: memberId },
+      },
+      {
+        table: "photos",
+        columns: "id",
+        filters: { id: photoId, user_id: memberId, removed_at: null },
+      },
+    ],
+  );
+  assert.deepEqual(state.memberRpcArguments.at(-1), {
+    name: "set_own_primary_photo",
+    args: { p_photo_id: photoId },
+  });
+  assert.deepEqual(state.revalidatedPaths, ["/onboarding/photos"]);
+
+  resetState();
+  assert.deepEqual(await removePhotoAction(photoId), { ok: true });
+  assert.deepEqual(state.memberRpcArguments.at(-1), {
+    name: "remove_own_photo",
+    args: { p_photo_id: photoId },
+  });
+  assert.deepEqual(state.revalidatedPaths, ["/onboarding/photos"]);
+});
+
+test("photo actions deny foreign or removed photos and suppress RPC error details", async () => {
+  const { removePhotoAction } = await photoActionsPromise;
+
+  resetState();
+  state.signedPhoto = {
+    id: photoId,
+    user_id: foreignMemberId,
+    storage_path: `${foreignMemberId}/${photoId}.webp`,
+    removed_at: null,
+    review_status: "pending",
+  };
+  assert.deepEqual(await removePhotoAction(photoId), {
+    ok: false,
+    code: "photo_not_found",
+  });
+  assert.equal(state.memberRpcCalls.includes("remove_own_photo"), false);
+
+  resetState();
+  state.signedPhoto = {
+    id: photoId,
+    user_id: memberId,
+    storage_path: storagePath,
+    removed_at: "2026-12-05T21:00:00.000Z",
+    review_status: "pending",
+  };
+  assert.deepEqual(await removePhotoAction(photoId), {
+    ok: false,
+    code: "photo_not_found",
+  });
+  assert.equal(state.memberRpcCalls.includes("remove_own_photo"), false);
+
+  resetState();
+  state.photoActionErrors.remove_own_photo = "private database detail";
+  const { result, logs } = await captureLogs(() => removePhotoAction(photoId));
+  assert.deepEqual(result, { ok: false, code: "failed" });
+  assert.equal(logs.join("").includes("private database detail"), false);
 });
 
 test("Storage timeout stays pending and a retry does not start another upload", async () => {
