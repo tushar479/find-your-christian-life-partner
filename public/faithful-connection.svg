@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="860" viewBox="0 0 800 860" fill="none">
+  <rect width="800" height="860" fill="#E8E3D8"/>
+  <path d="M92 860V329C92 148 230 42 400 42C570 42 708 148 708 329V860H92Z" fill="#18314F"/>
+  <path d="M142 860V339C142 185 249 93 400 93C551 93 658 185 658 339V860H142Z" fill="#D9C9A7"/>
+  <circle cx="400" cy="315" r="95" fill="#D7B978"/>
+  <path d="M142 513C221 451 303 431 400 466C497 501 579 482 658 419V860H142V513Z" fill="#7B8C78"/>
+  <path d="M142 596C239 541 315 551 400 589C485 627 562 616 658 553V860H142V596Z" fill="#AEB49B"/>
+  <path d="M311 860C337 765 356 696 376 636C386 606 394 582 400 556C406 582 414 606 424 636C444 696 463 765 489 860H311Z" fill="#F5F0E4"/>
+  <path d="M400 556C373 647 352 745 337 860" stroke="#D7B978" stroke-width="4" stroke-linecap="round"/>
+  <path d="M400 556C427 647 448 745 463 860" stroke="#D7B978" stroke-width="4" stroke-linecap="round"/>
+  <path d="M180 753C221 695 256 668 299 653" stroke="#18314F" stroke-width="5" stroke-linecap="round"/>
+  <path d="M194 726C174 700 171 679 179 658C202 671 213 691 211 713" fill="#18314F"/>
+  <path d="M230 693C220 664 225 641 240 623C257 644 260 667 249 686" fill="#18314F"/>
+  <path d="M272 666C275 636 290 618 312 610C315 635 304 656 284 669" fill="#18314F"/>
+  <path d="M620 753C579 695 544 668 501 653" stroke="#18314F" stroke-width="5" stroke-linecap="round"/>
+  <path d="M606 726C626 700 629 679 621 658C598 671 587 691 589 713" fill="#18314F"/>
+  <path d="M570 693C580 664 575 641 560 623C543 644 540 667 551 686" fill="#18314F"/>
+  <path d="M528 666C525 636 510 618 488 610C485 635 496 656 516 669" fill="#18314F"/>
+  <path d="M242 316C282 276 322 256 364 246" stroke="#F5F0E4" stroke-opacity=".42" stroke-width="2"/>
+  <path d="M558 316C518 276 478 256 436 246" stroke="#F5F0E4" stroke-opacity=".42" stroke-width="2"/>
+  <circle cx="400" cy="315" r="126" stroke="#F5F0E4" stroke-opacity=".45" stroke-width="2"/>
+  <path d="M92 329C92 148 230 42 400 42C570 42 708 148 708 329" stroke="#B38A45" stroke-width="3"/>
+</svg>
