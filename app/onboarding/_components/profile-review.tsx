@@ -1,6 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ProfileReviewData } from "@/lib/onboarding/data";
+import ReviewControls from "@/app/onboarding/review/review-controls";
+import type {
+  ConsentDocument,
+  ReviewReadiness,
+} from "@/app/onboarding/review/review-state";
 
 type ReviewRoute =
   | "/onboarding/basic"
@@ -55,12 +60,14 @@ function ReviewSection({
   href,
   children,
   isPrivate = false,
+  readOnly = false,
 }: {
   title: string;
   headingId: string;
   href: ReviewRoute;
   children: ReactNode;
   isPrivate?: boolean;
+  readOnly?: boolean;
 }) {
   return (
     <section
@@ -77,13 +84,15 @@ function ReviewSection({
           </h3>
           {isPrivate && <PrivacyBadge label="Private" />}
         </div>
-        <Link
-          aria-label={`Edit ${title}`}
-          className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-[#c8a562] px-4 py-2 text-sm font-semibold text-[#18314f] hover:bg-[#fbf8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
-          href={href}
-        >
-          Edit
-        </Link>
+        {!readOnly && (
+          <Link
+            aria-label={`Edit ${title}`}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-[#c8a562] px-4 py-2 text-sm font-semibold text-[#18314f] hover:bg-[#fbf8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+            href={href}
+          >
+            Edit
+          </Link>
+        )}
       </div>
       <div className="mt-5">{children}</div>
     </section>
@@ -101,26 +110,71 @@ function ReviewFields({ children }: { children: ReactNode }) {
 export default function ProfileReview({
   data,
   allSectionsHaveSavedInformation,
+  phoneVerified,
+  profileStatus,
+  consentDocuments,
+  acceptedConsentDocumentIds,
+  readiness,
 }: {
   data: ProfileReviewData;
   allSectionsHaveSavedInformation: boolean;
+  phoneVerified: boolean;
+  profileStatus: string;
+  consentDocuments: ConsentDocument[];
+  acceptedConsentDocumentIds: string[];
+  readiness: ReviewReadiness;
 }) {
+  const isUnderReview = profileStatus === "under_review";
+  const isApproved = profileStatus === "approved";
+  const changesRequested = profileStatus === "changes_required";
+  const isRejected = profileStatus === "rejected";
+
   return (
     <div className="space-y-5">
       <header className="rounded-2xl border border-[#e8e4dc] bg-white p-5 shadow-sm sm:p-7">
         <h2 className="text-2xl font-semibold tracking-tight text-[#18314f] sm:text-3xl">
-          Review your profile
+          {isUnderReview ? "Submitted for Review" : "Review your profile"}
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700 sm:text-base">
-          Review the information you&apos;ve saved before moving to the next
-          stage. You can return to any section to make changes.
+          {isUnderReview
+            ? "Your profile is awaiting administrator review. You can view your saved information while editing is disabled."
+            : isApproved
+              ? "Your profile has been approved. Membership activation is pending payment verification."
+              : isRejected
+                ? "Your profile was not approved. Editing is unavailable in this status."
+                : changesRequested
+                  ? "An administrator requested changes. Update your profile and submit it again for review."
+                  : "Review the information you've saved before moving to the next stage. You can return to any section to make changes until submission."}
         </p>
-        <p
-          className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
-          role="status"
-        >
-          Your profile has not been submitted for review yet.
-        </p>
+        {isUnderReview ? (
+          <p
+            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
+            role="status"
+          >
+            Submission status: Under review.
+          </p>
+        ) : changesRequested ? (
+          <p
+            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
+            role="status"
+          >
+            Submission status: Changes requested.
+          </p>
+        ) : isRejected ? (
+          <p
+            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
+            role="status"
+          >
+            Submission status: Rejected.
+          </p>
+        ) : !isApproved && (
+          <p
+            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
+            role="status"
+          >
+            Your profile has not been submitted for review yet.
+          </p>
+        )}
         <p className="mt-3 text-sm text-slate-600" role="status">
           {allSectionsHaveSavedInformation
             ? "All profile sections have saved information."
@@ -131,6 +185,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="basic-information-heading"
         href="/onboarding/basic"
+        readOnly={readiness.isReadOnly}
         title="Basic Information"
       >
         <ReviewFields>
@@ -154,13 +209,15 @@ export default function ProfileReview({
           <ReviewFields>
             <ReviewField label="Legal name" value={data.basic.legalName} />
             <ReviewField
-              badges={["Private", "Not verified"]}
+              badges={["Private", phoneVerified ? "Verified" : "Not verified"]}
               label="Mobile number"
               value={data.basic.mobileNumber}
             />
           </ReviewFields>
           <p className="mt-2 text-xs leading-5 text-slate-500">
-            Phone verification has not yet been completed.
+              {phoneVerified
+                ? "Your current mobile number is verified."
+                : "Your current mobile number still needs verification."}
           </p>
         </div>
       </ReviewSection>
@@ -168,6 +225,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="location-background-heading"
         href="/onboarding/location"
+        readOnly={readiness.isReadOnly}
         title="Location & Background"
       >
         <ReviewFields>
@@ -202,6 +260,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="christian-faith-heading"
         href="/onboarding/faith"
+        readOnly={readiness.isReadOnly}
         title="Christian Faith"
       >
         <ReviewFields>
@@ -225,6 +284,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="church-information-heading"
         href="/onboarding/church"
+        readOnly={readiness.isReadOnly}
         title="Church Information"
       >
         <ReviewFields>
@@ -280,6 +340,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="education-career-heading"
         href="/onboarding/education"
+        readOnly={readiness.isReadOnly}
         title="Education & Career"
       >
         <ReviewFields>
@@ -329,6 +390,7 @@ export default function ProfileReview({
       <ReviewSection
         headingId="family-lifestyle-heading"
         href="/onboarding/family"
+        readOnly={readiness.isReadOnly}
         title="Family & Lifestyle"
       >
         <ReviewFields>
@@ -396,6 +458,7 @@ export default function ProfileReview({
         headingId="partner-preferences-heading"
         href="/onboarding/preferences"
         isPrivate
+        readOnly={readiness.isReadOnly}
         title="Private partner preferences"
       >
         <p className="mb-4 text-sm leading-6 text-slate-600">
@@ -451,14 +514,22 @@ export default function ProfileReview({
         </ReviewFields>
       </ReviewSection>
 
-      <div className="pt-1">
-        <Link
-          className="inline-flex min-h-11 items-center rounded-lg border border-[#c8a562] px-4 py-2.5 text-sm font-semibold text-[#18314f] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
-          href="/onboarding/preferences"
-        >
-          Back to Partner Preferences
-        </Link>
-      </div>
+      <ReviewControls
+        acceptedDocumentIds={acceptedConsentDocumentIds}
+        documents={consentDocuments}
+        readiness={readiness}
+      />
+
+      {!readiness.isReadOnly && (
+        <div className="pt-1">
+          <Link
+            className="inline-flex min-h-11 items-center rounded-lg border border-[#c8a562] px-4 py-2.5 text-sm font-semibold text-[#18314f] hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+            href="/onboarding/preferences"
+          >
+            Back to Partner Preferences
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
