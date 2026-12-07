@@ -139,6 +139,24 @@ SELECT ok(
   ),
   'pricing mutations are not anonymous and member quote RPC is authenticated'
 );
+SELECT ok(
+  pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.get_own_membership_price_quote(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'anon',
+    'public.get_own_membership_price_quote(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'service_role',
+    'public.get_own_membership_price_quote(uuid)',
+    'EXECUTE'
+  ),
+  'quote lookup RPC is available only to authenticated users'
+);
 
 SELECT set_config(
   'request.jwt.claim.sub',
@@ -437,6 +455,68 @@ SELECT ok(
     FROM public.get_membership_quote('FR') AS quote
   ),
   'quote country is explicitly provisional until checkout verification'
+);
+SELECT set_config(
+  'batch_c1.quote_id',
+  (
+    SELECT quote.quote_id::text
+    FROM public.get_membership_quote('IN') AS quote
+  ),
+  true
+);
+SELECT is(
+  (
+    SELECT quote.user_id
+    FROM public.get_own_membership_price_quote(
+      current_setting('batch_c1.quote_id', true)::uuid
+    ) AS quote
+  ),
+  '62000000-0000-0000-0000-000000000001'::uuid,
+  'authenticated member can retrieve their own quote snapshot'
+);
+RESET ROLE;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '62000000-0000-0000-0000-000000000006',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"62000000-0000-0000-0000-000000000006","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT set_config(
+  'batch_c1.foreign_quote_id',
+  (
+    SELECT quote.quote_id::text
+    FROM public.get_membership_quote('FR') AS quote
+  ),
+  true
+);
+RESET ROLE;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '62000000-0000-0000-0000-000000000001',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"62000000-0000-0000-0000-000000000001","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.get_own_membership_price_quote(
+      current_setting('batch_c1.foreign_quote_id', true)::uuid
+    ) AS quote
+  ),
+  0,
+  'authenticated member cannot retrieve another member quote'
 );
 
 SELECT throws_ok(

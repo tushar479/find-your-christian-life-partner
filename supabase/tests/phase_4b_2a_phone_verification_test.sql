@@ -539,7 +539,17 @@ SELECT is(
     WHERE id = current_setting('phase4b2a.challenge_b', true)::uuid
   ),
   0,
-  'a transient provider failure does not count as an incorrect code'
+  'provider_unavailable clamps the attempt count at zero'
+);
+
+SELECT is(
+  (
+    SELECT status
+    FROM private.phone_verification_challenges
+    WHERE id = current_setting('phase4b2a.challenge_b', true)::uuid
+  ),
+  'pending',
+  'provider_unavailable leaves the challenge pending'
 );
 
 SELECT is(
