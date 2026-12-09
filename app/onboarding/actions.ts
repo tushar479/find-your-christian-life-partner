@@ -208,6 +208,8 @@ function refreshOnboardingPages() {
   revalidatePath("/onboarding/education");
   revalidatePath("/onboarding/family");
   revalidatePath("/onboarding/preferences");
+  revalidatePath("/account");
+  revalidatePath("/account/preferences");
 }
 
 export async function saveBasicAction(
@@ -681,13 +683,32 @@ export async function savePreferencesAction(
     };
   }
 
-  const saved = await saveOwnStepFields(
-    access.supabase,
-    "partner_preferences",
-    access.userId,
-    validation.value,
+  const value = validation.value;
+  const { data: saved, error } = await access.supabase.rpc(
+    "update_own_partner_preferences",
+    {
+      p_minimum_age: value.minimum_age,
+      p_maximum_age: value.maximum_age,
+      p_preferred_country_codes: value.preferred_country_codes,
+      p_preferred_states_provinces: value.preferred_states_provinces,
+      p_preferred_denomination_codes: value.preferred_denomination_codes,
+      p_baptized_partner_requirement: value.baptized_partner_requirement,
+      p_preferred_marital_statuses: value.preferred_marital_statuses,
+      p_preferred_education_levels: value.preferred_education_levels,
+      p_preferred_language_codes: value.preferred_language_codes,
+      p_relocation_expectation: value.relocation_expectation,
+      p_faith_expectations: value.faith_expectations,
+      p_other_preferences: value.other_preferences,
+    },
   );
-  if (!saved) {
+  if (error || saved !== true) {
+    if (error) {
+      console.error("Unable to save partner preferences.", {
+        code: error.code,
+      });
+    } else {
+      console.error("Partner preferences RPC returned an invalid result.");
+    }
     return { status: "error", message: SAVE_FAILURE_MESSAGE };
   }
 
@@ -700,7 +721,6 @@ export async function savePreferencesAction(
     redirect("/onboarding/review");
   }
 
-  const value = validation.value;
   return {
     status: "success",
     message: "Partner preferences saved.",

@@ -111,8 +111,11 @@ async function checkPhotoEditAccess(photoId: string): Promise<PhotoEditGate> {
       return { ok: false, code: "unavailable" };
     }
 
+    if (adminCheckResult.data) {
+      return { ok: false, code: "ineligible" };
+    }
+
     if (
-      adminCheckResult.data ||
       !accountResult.data ||
       accountResult.data.id !== access.userId ||
       !profileResult.data ||

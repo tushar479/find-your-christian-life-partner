@@ -5,6 +5,7 @@ import OnboardingDataMessage from "@/app/onboarding/_components/data-message";
 import PhotoManagementClient, {
   type PhotoManagementPhoto,
 } from "@/app/onboarding/photos/_components/photo-management-client";
+import MemberShell from "@/app/account/_components/member-shell";
 import { requireOnboardingPageAccess } from "@/lib/onboarding/auth";
 
 const DATABASE_ERROR_CODE_PATTERN = /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/;
@@ -205,19 +206,24 @@ async function PhotoManagementPageContent() {
     isActiveMember;
 
   return (
-    <PhotoManagementClient
-      canEdit={canEdit}
-      isActiveMember={isActiveMember}
-      photos={photoRows}
-      readOnlyMessage={
-        canEdit
-          ? null
-          : readOnlyReason(
-              account.account_status,
-              profile.profile_status,
-              membershipResult.data,
-            )
-      }
-    />
+    <MemberShell
+      description="Approved photos are shown through short-lived private previews. New or replacement photos remain subject to moderation."
+      title="Manage Photos"
+    >
+      <PhotoManagementClient
+        canEdit={canEdit}
+        isActiveMember={isActiveMember}
+        photos={photoRows}
+        readOnlyMessage={
+          canEdit
+            ? null
+            : readOnlyReason(
+                account.account_status,
+                profile.profile_status,
+                membershipResult.data,
+              )
+        }
+      />
+    </MemberShell>
   );
 }

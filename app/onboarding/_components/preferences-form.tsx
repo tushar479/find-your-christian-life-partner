@@ -41,11 +41,13 @@ type CountryOption = {
 type PreferencesFormProps = {
   initialValues: PreferencesFormValues;
   countries: CountryOption[];
+  mode?: "onboarding" | "dashboard";
 };
 
 export default function PreferencesForm({
   initialValues,
   countries,
+  mode = "onboarding",
 }: PreferencesFormProps) {
   const [values, setValues] = useState(initialValues);
   const [countrySearch, setCountrySearch] = useState("");
@@ -658,7 +660,21 @@ export default function PreferencesForm({
           pending={pending}
           status={state.status}
         />
-        <StepNavigation backHref="/onboarding/family" pending={pending} />
+        {mode === "dashboard" ? (
+          <div className="flex flex-col-reverse gap-3 border-t border-[#e7e1d6] pt-5 sm:flex-row sm:justify-end">
+            <button
+              className="min-h-11 rounded-lg bg-[#18314f] px-5 py-2 text-sm font-semibold text-white hover:bg-[#244466] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={pending}
+              name="intent"
+              type="submit"
+              value="save"
+            >
+              {pending ? "Saving preferences..." : "Save Preferences"}
+            </button>
+          </div>
+        ) : (
+          <StepNavigation backHref="/onboarding/family" pending={pending} />
+        )}
       </form>
     </FormCard>
   );

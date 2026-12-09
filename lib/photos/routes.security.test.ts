@@ -57,6 +57,8 @@ interface QueryState {
   profileStatus: string | null;
   isCurrentUserAdmin: boolean | null;
   adminCheckError: RpcResult["error"];
+  hasActiveMembership: boolean;
+  membershipCheckError: RpcResult["error"];
   storageBucket: string | null;
   storageUploads: Array<{ path: string; body: Buffer; options: unknown }>;
   storageRemovals: string[];
@@ -96,6 +98,8 @@ const state: QueryState = {
   profileStatus: "draft",
   isCurrentUserAdmin: false,
   adminCheckError: null,
+  hasActiveMembership: false,
+  membershipCheckError: null,
   storageBucket: null,
   storageUploads: [],
   storageRemovals: [],
@@ -133,6 +137,8 @@ function resetState() {
   state.profileStatus = "draft";
   state.isCurrentUserAdmin = false;
   state.adminCheckError = null;
+  state.hasActiveMembership = false;
+  state.membershipCheckError = null;
   state.storageBucket = null;
   state.storageUploads = [];
   state.storageRemovals = [];
@@ -167,6 +173,11 @@ function authenticatedAccess(userId = memberId) {
           return state.adminCheckError
             ? rpcResult(null, state.adminCheckError)
             : rpcResult(state.isCurrentUserAdmin);
+        }
+        if (name === "current_user_has_active_membership") {
+          return state.membershipCheckError
+            ? rpcResult(null, state.membershipCheckError)
+            : rpcResult(state.hasActiveMembership);
         }
         if (name === "reserve_own_photo_upload") {
           if (state.reserveError) {
@@ -1073,6 +1084,61 @@ test("photo actions scope reads to the authenticated owner and call only trusted
     args: { p_photo_id: photoId },
   });
   assert.deepEqual(state.revalidatedPaths, ["/onboarding/photos"]);
+});
+
+test("photo actions allow pending corrections and approved paid-member photo changes", async () => {
+  const { setPrimaryPhotoAction, removePhotoAction } =
+    await photoActionsPromise;
+
+  resetState();
+  state.profileStatus = "changes_required";
+  assert.deepEqual(await removePhotoAction(photoId), { ok: true });
+  assert.equal(state.memberRpcCalls.includes("remove_own_photo"), true);
+
+  resetState();
+  state.accountStatus = "active";
+  state.profileStatus = "approved";
+  state.hasActiveMembership = true;
+  if (state.signedPhoto) {
+    state.signedPhoto.review_status = "approved";
+  }
+  assert.deepEqual(await setPrimaryPhotoAction(photoId), { ok: true });
+  assert.equal(state.memberRpcCalls.includes("set_own_primary_photo"), true);
+});
+
+test("photo actions deny ineligible members and fail closed on entitlement lookup errors", async () => {
+  const { removePhotoAction } = await photoActionsPromise;
+
+  const ineligibleCases = [
+    { accountStatus: "active", profileStatus: "approved", hasActiveMembership: false },
+    { accountStatus: "suspended", profileStatus: "approved", hasActiveMembership: true },
+    { accountStatus: "active", profileStatus: "under_review", hasActiveMembership: true },
+  ];
+
+  for (const testCase of ineligibleCases) {
+    resetState();
+    state.accountStatus = testCase.accountStatus;
+    state.profileStatus = testCase.profileStatus;
+    state.hasActiveMembership = testCase.hasActiveMembership;
+
+    assert.deepEqual(await removePhotoAction(photoId), {
+      ok: false,
+      code: "profile_locked",
+    });
+    assert.equal(state.memberRpcCalls.includes("remove_own_photo"), false);
+  }
+
+  resetState();
+  state.accountStatus = "active";
+  state.profileStatus = "approved";
+  state.membershipCheckError = {
+    code: "42501",
+    message: "private membership details",
+  };
+  const { result, logs } = await captureLogs(() => removePhotoAction(photoId));
+  assert.deepEqual(result, { ok: false, code: "unavailable" });
+  assert.equal(state.memberRpcCalls.includes("remove_own_photo"), false);
+  assert.equal(logs.join("").includes("private membership details"), false);
 });
 
 test("photo actions deny foreign or removed photos and suppress RPC error details", async () => {
