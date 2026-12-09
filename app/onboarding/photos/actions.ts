@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireOnboardingPageAccess } from "@/lib/onboarding/auth";
+import { canManageOwnPhotos } from "@/lib/onboarding/photo-authorization";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,20 +34,6 @@ type PhotoActionFailureCode = Extract<
 type PhotoEditGate =
   | { ok: true; access: AuthenticatedPageAccess }
   | { ok: false; code: PhotoActionFailureCode };
-
-export function canManageOwnPhotos(
-  accountStatus: string | null | undefined,
-  profileStatus: string | null | undefined,
-  hasActiveMembership: boolean,
-): boolean {
-  return (
-    (accountStatus === "pending" &&
-      (profileStatus === "draft" || profileStatus === "changes_required")) ||
-    (accountStatus === "active" &&
-      profileStatus === "approved" &&
-      hasActiveMembership)
-  );
-}
 
 function logLookupFailure(lookup: string, errorCode?: string) {
   console.error("Photo action authorization lookup failed.", {
