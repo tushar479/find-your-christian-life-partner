@@ -43,7 +43,7 @@ function isMembershipStatus(
 export type MemberDashboardAccess =
   | { status: "unauthenticated" }
   | { status: "email-unconfirmed"; email: string | null }
-  | { status: "forbidden" }
+  | { status: "forbidden"; reason?: "administrator" }
   | { status: "unavailable" }
   | {
       status: "member";
@@ -127,7 +127,10 @@ export async function getMemberDashboardAccess(): Promise<MemberDashboardAccess>
     return { status: "unavailable" };
   }
 
-  if (adminResult.data === true || !accountResult.data) {
+  if (adminResult.data === true) {
+    return { status: "forbidden", reason: "administrator" };
+  }
+  if (!accountResult.data) {
     return { status: "forbidden" };
   }
   if (adminResult.data !== false) {

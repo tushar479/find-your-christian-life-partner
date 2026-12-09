@@ -10,18 +10,15 @@ const activeLinks = [
   { href: "/account/preferences", label: "Partner Preferences" },
   { href: "/account/discover", label: "Search Profiles" },
   { href: "/account/matches", label: "Recommended Matches" },
+  { href: "/account/interests/sent", label: "Interests Sent" },
+  { href: "/account/interests/received", label: "Interests Received" },
+  { href: "/account/connections", label: "Accepted Connections" },
+  { href: "/account/blocked", label: "Blocked Members" },
   { href: "/account/membership", label: "Membership" },
   { href: "/account/settings", label: "Settings" },
 ];
 
-const futureLinks = [
-  "Favorites",
-  "Interests Sent",
-  "Interests Received",
-  "Accepted Connections",
-  "Messages",
-  "Notifications",
-];
+const futureLinks = ["Favorites", "Messages", "Notifications"];
 
 type MemberShellProps = {
   title: string;

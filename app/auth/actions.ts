@@ -1,5 +1,7 @@
 "use server";
 
+import { getAdminAccess } from "@/lib/admin/access";
+import { signOutCurrentSession } from "@/lib/auth/sign-out";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 
@@ -179,6 +181,13 @@ export async function signInAction(
     };
   }
 
+  const access = await getAdminAccess();
+  if (access.status === "authorized") {
+    redirect("/admin");
+  }
+  if (access.status === "unauthenticated") {
+    redirect("/login");
+  }
   redirect("/account");
 }
 
@@ -190,8 +199,7 @@ export async function signOutAction(
   void formData;
 
   try {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.signOut();
+    const { error } = await signOutCurrentSession();
 
     if (error) {
       return { status: "error", message: LOGOUT_FAILURE_MESSAGE };

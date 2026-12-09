@@ -39,6 +39,12 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
   if (access.status === "unauthenticated") {
     redirect("/login");
   }
+  if (
+    access.status === "forbidden" &&
+    access.reason === "administrator"
+  ) {
+    redirect("/admin");
+  }
   if (access.status === "email-unconfirmed") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center px-6 py-12">
@@ -304,10 +310,13 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
           </Link>
         </article>
         <article className="rounded-2xl border border-[#e7e1d6] bg-white p-5 shadow-sm">
-          <h2 className="font-serif text-xl font-semibold">Future features</h2>
+          <h2 className="font-serif text-xl font-semibold">
+            Member interactions
+          </h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Favorites, interests, connections, messaging, and notifications are
-            clearly marked as coming soon and are not active yet.
+            Send and manage interests, review accepted connections, block
+            members, and report profiles from your dashboard. Favorites,
+            messaging, and notifications are coming in later phases.
           </p>
         </article>
       </section>

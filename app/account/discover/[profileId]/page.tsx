@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import DiscoveryAccessMessage from "@/app/account/_components/discovery-access-message";
 import MemberShell from "@/app/account/_components/member-shell";
 import SecurePhotoPreview from "@/app/account/_components/secure-photo-preview";
+import ProfileInteractionControls from "@/app/account/interactions/_components/profile-interaction-controls";
 import { requireMemberPageAccess } from "@/lib/member/page-access";
 import {
   getDashboardState,
@@ -241,6 +242,7 @@ async function DiscoverableProfilePageContent({
           </p>
         )}
       </section>
+      <ProfileInteractionControls profileId={profile.profileId} />
       <p className="mt-5 text-sm text-slate-600">
         Contact details are private and are not displayed in discovery.
       </p>

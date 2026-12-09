@@ -1,4 +1,4 @@
--- Batch F1-A member discovery security tests.
+-- Batch F1-A/F1-B/F2-A member discovery and interaction security tests.
 -- Run only against an isolated disposable Supabase database after applying
 -- all migrations. Never run against hosted DEV.
 
@@ -1098,6 +1098,669 @@ SELECT throws_ok(
   '42501',
   'partner_preferences_update_forbidden',
   'administrator cannot update member preferences through the owner RPC'
+);
+
+RESET ROLE;
+
+-- F2-A member interaction permissions and state-transition assertions.
+SELECT ok(
+  pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.send_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.accept_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.decline_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.withdraw_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.block_member(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.unblock_member(uuid)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.report_member(uuid,text,text)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.admin_list_member_reports(text)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.admin_review_member_report(uuid,text,text)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'anon',
+    'public.send_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'service_role',
+    'public.send_member_interest(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'anon',
+    'public.report_member(uuid,text,text)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'service_role',
+    'public.report_member(uuid,text,text)',
+    'EXECUTE'
+  ),
+  'F2-A RPCs are authenticated-only, with server-side authorization'
+);
+
+SELECT ok(
+  (
+    SELECT relrowsecurity
+    FROM pg_catalog.pg_class
+    WHERE oid = 'public.member_interests'::regclass
+  )
+  AND (
+    SELECT relrowsecurity
+    FROM pg_catalog.pg_class
+    WHERE oid = 'public.member_blocks'::regclass
+  )
+  AND (
+    SELECT relrowsecurity
+    FROM pg_catalog.pg_class
+    WHERE oid = 'public.member_reports'::regclass
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'authenticated',
+    'public.member_interests',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'authenticated',
+    'public.member_blocks',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'authenticated',
+    'public.member_reports',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.member_reports',
+    'SELECT'
+  ),
+  'interaction tables have RLS enabled and no direct member or service-role access'
+);
+
+SELECT ok(
+  EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index AS idx
+    WHERE idx.indexrelid =
+      'public.member_interests_one_pending_per_direction'::regclass
+      AND idx.indisunique
+      AND idx.indpred IS NOT NULL
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index AS idx
+    WHERE idx.indexrelid =
+      'public.member_blocks_one_active_direction'::regclass
+      AND idx.indisunique
+      AND idx.indpred IS NOT NULL
+  )
+  AND pg_catalog.pg_get_functiondef(
+    'public.send_member_interest(uuid)'::regprocedure
+  ) ILIKE '%pg_advisory_xact_lock%'
+  AND pg_catalog.pg_get_functiondef(
+    'public.accept_member_interest(uuid)'::regprocedure
+  ) ILIKE '%FOR UPDATE%'
+  AND pg_catalog.pg_get_functiondef(
+    'public.decline_member_interest(uuid)'::regprocedure
+  ) ILIKE '%FOR UPDATE%',
+  'concurrent sends are serialized and pending/decision uniqueness is database-enforced'
+);
+
+SELECT ok(
+  (
+    SELECT pg_catalog.prosecdef
+      AND 'search_path=""' = ANY(pg_catalog.proconfig)
+    FROM pg_catalog.pg_proc
+    WHERE oid = 'public.report_member(uuid,text,text)'::regprocedure
+  )
+  AND (
+    SELECT pg_catalog.prosecdef
+      AND 'search_path=""' = ANY(pg_catalog.proconfig)
+    FROM pg_catalog.pg_proc
+    WHERE oid =
+      'public.admin_review_member_report(uuid,text,text)'::regprocedure
+  ),
+  'report submission and administrator review use SECURITY DEFINER with an empty search_path'
+);
+
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.send_member_interest('76400000-0000-4000-8000-000000000008'),
+  true,
+  'active approved paid member can send a directed interest'
+);
+
+SELECT is(
+  public.send_member_interest('76400000-0000-4000-8000-000000000008'),
+  true,
+  'repeated send is idempotent while the same directed interest is pending'
+);
+
+SELECT is(
+  public.withdraw_member_interest('76400000-0000-4000-8000-000000000008'),
+  true,
+  'sender can withdraw their own pending interest'
+);
+
+SELECT is(
+  public.send_member_interest('76400000-0000-4000-8000-000000000008'),
+  true,
+  'sender may explicitly create a new interest after withdrawing an earlier one'
+);
+
+SELECT throws_ok(
+  $$SELECT public.accept_member_interest(
+      '76400000-0000-4000-8000-000000000001'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a sender cannot accept their own outgoing interest'
+);
+
+SELECT throws_ok(
+  $$SELECT public.decline_member_interest(
+      '76400000-0000-4000-8000-000000000001'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a sender cannot decline their own outgoing interest'
+);
+
+SELECT ok(
+  (
+    SELECT pg_catalog.count(*)::integer = 1
+    FROM public.list_own_sent_interests() AS interest
+    WHERE interest.profile_id =
+      '76400000-0000-4000-8000-000000000008'
+      AND interest.status = 'pending'
+  ),
+  'sent-interest listing returns only the authenticated member''s pending request'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000008', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.send_member_interest('76400000-0000-4000-8000-000000000001'),
+  true,
+  'a reciprocal interest remains a separate directed request'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.list_own_sent_interests() AS interest
+    WHERE interest.profile_id =
+      '76400000-0000-4000-8000-000000000001'
+      AND interest.status = 'pending'
+  ),
+  1,
+  'crossed requests remain an independent outgoing request'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.list_own_received_interests() AS interest
+    WHERE interest.profile_id =
+      '76400000-0000-4000-8000-000000000001'
+      AND interest.status = 'pending'
+  ),
+  1,
+  'the reciprocal request is a separate incoming interaction'
+);
+
+SELECT throws_ok(
+  $$SELECT public.decline_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a sender cannot decline their own outgoing interest'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.decline_member_interest('76400000-0000-4000-8000-000000000008'),
+  true,
+  'only the recipient can decline a pending interest'
+);
+
+SELECT throws_ok(
+  $$SELECT public.admin_list_member_reports('pending')$$,
+  '42501',
+  'admin_access_required',
+  'ordinary members cannot read the administrator report queue'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000008', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.accept_member_interest('76400000-0000-4000-8000-000000000001'),
+  true,
+  'only the recipient can accept and establish an accepted connection'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.list_own_accepted_connections() AS connection
+    WHERE connection.profile_id =
+      '76400000-0000-4000-8000-000000000001'
+  ),
+  1,
+  'accepted connections include the other member without exposing contact data'
+);
+
+SELECT is(
+  public.accept_member_interest('76400000-0000-4000-8000-000000000001'),
+  true,
+  'repeating an accepted decision is idempotent'
+);
+
+SELECT is(
+  public.block_member('76400000-0000-4000-8000-000000000001'),
+  true,
+  'member can block another eligible member'
+);
+
+SELECT is(
+  public.block_member('76400000-0000-4000-8000-000000000001'),
+  true,
+  'repeating an active block is idempotent'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.list_own_blocked_members() AS blocked
+    WHERE blocked.profile_id =
+      '76400000-0000-4000-8000-000000000001'
+  ),
+  1,
+  'blocked-member listing is scoped to the authenticated blocker'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.search_discoverable_members('explore') AS result
+    WHERE result.profile_id =
+      '76400000-0000-4000-8000-000000000001'
+  ),
+  0,
+  'an active block hides the blocker from the other member''s discovery results'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.get_discoverable_member_profile(
+      '76400000-0000-4000-8000-000000000001'
+    )
+  ),
+  0,
+  'an active block also denies profile details'
+);
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000001'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'an active block prevents a reverse interaction'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000008', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000001'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a block prevents interaction from either direction'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a block prevents interaction from the blocked member in the reverse direction'
+);
+
+SELECT throws_ok(
+  $$SELECT public.unblock_member(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'only the member who created a block can remove it'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000008', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000008","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.unblock_member('76400000-0000-4000-8000-000000000001'),
+  true,
+  'the blocker can unblock a member'
+);
+
+SELECT is(
+  public.unblock_member('76400000-0000-4000-8000-000000000001'),
+  true,
+  'repeating unblock is idempotent'
+);
+
+RESET ROLE;
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.member_interests
+    WHERE sender_user_id =
+        '76000000-0000-4000-8000-000000000001'
+      AND recipient_user_id =
+        '76000000-0000-4000-8000-000000000008'
+      AND status = 'accepted'
+  ),
+  1,
+  'unblocking does not mutate accepted interaction history'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.member_interests
+    WHERE sender_user_id =
+        '76000000-0000-4000-8000-000000000008'
+      AND recipient_user_id =
+        '76000000-0000-4000-8000-000000000001'
+      AND status = 'declined'
+  ),
+  1,
+  'unblocking does not restore a declined request'
+);
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.member_interests
+    WHERE sender_user_id =
+        '76000000-0000-4000-8000-000000000001'
+      AND recipient_user_id =
+        '76000000-0000-4000-8000-000000000008'
+      AND status = 'withdrawn'
+  ),
+  1,
+  'unblocking preserves withdrawn request history'
+);
+
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  public.report_member(
+    '76400000-0000-4000-8000-000000000008',
+    'harassment',
+    'A report requiring administrator review.'
+  ),
+  true,
+  'member can submit a private report about a profile'
+);
+
+SELECT is(
+  public.report_member(
+    '76400000-0000-4000-8000-000000000008',
+    'other',
+    'Second report for rate-limit coverage.'
+  ),
+  true,
+  'a second report is recorded for the rolling report limit'
+);
+
+SELECT is(
+  public.report_member(
+    '76400000-0000-4000-8000-000000000008',
+    'other',
+    'Third report for rate-limit coverage.'
+  ),
+  true,
+  'a third report is recorded for the rolling report limit'
+);
+
+SELECT is(
+  public.report_member(
+    '76400000-0000-4000-8000-000000000008',
+    'other',
+    'Fourth report for rate-limit coverage.'
+  ),
+  true,
+  'a fourth report is recorded for the rolling report limit'
+);
+
+SELECT is(
+  public.report_member(
+    '76400000-0000-4000-8000-000000000008',
+    'other',
+    'Fifth report for rate-limit coverage.'
+  ),
+  true,
+  'a fifth report is recorded for the rolling report limit'
+);
+
+SELECT throws_ok(
+  $$SELECT public.report_member(
+      '76400000-0000-4000-8000-000000000008',
+      'other',
+      'Sixth report exceeds the limit.'
+    )$$,
+  'P0001',
+  'member_report_rate_limited',
+  'report submissions are limited to five per reporter in a rolling 24-hour window'
+);
+
+SELECT throws_ok(
+  $$SELECT public.report_member(
+      '76400000-0000-4000-8000-000000000001',
+      'other',
+      'Cannot report oneself.'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'a member cannot report their own profile'
+);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.member_reports$$,
+  '42501',
+  NULL,
+  'members cannot read private report records directly'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000016', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000016","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT ok(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.admin_list_member_reports('pending')
+  ) = 5,
+  'administrator can read the bounded pending report queue'
+);
+
+SELECT is(
+  public.admin_review_member_report(
+    (
+      SELECT report.report_id
+      FROM public.admin_list_member_reports('pending') AS report
+      ORDER BY report.created_at
+      LIMIT 1
+    ),
+    'reviewed',
+    'Reviewed by the isolated F2-A security test.'
+  ),
+  true,
+  'administrator can review a report through the audited RPC'
+);
+
+SELECT is(
+  public.admin_review_member_report(
+    (
+      SELECT report.report_id
+      FROM public.admin_list_member_reports('pending') AS report
+      ORDER BY report.created_at
+      LIMIT 1
+    ),
+    'closed',
+    'Closed by the isolated F2-A security test.'
+  ),
+  true,
+  'administrator can close a reviewed report'
+);
+
+RESET ROLE;
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.audit_log AS audit
+    WHERE audit.target_type = 'member_report'
+      AND audit.action_type IN (
+        'reviewed_member_report',
+        'closed_member_report'
+      )
+  ),
+  2,
+  'administrator report transitions create append-only audit events'
+);
+
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000003', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'unpaid members cannot send interests'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000004', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000004","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'expired members cannot send interests'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000005', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'suspended members cannot send interests'
+);
+
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '76000000-0000-4000-8000-000000000009', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"76000000-0000-4000-8000-000000000009","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+
+SELECT throws_ok(
+  $$SELECT public.send_member_interest(
+      '76400000-0000-4000-8000-000000000008'
+    )$$,
+  '42501',
+  'member_interaction_forbidden',
+  'unapproved profiles cannot send interests'
 );
 
 RESET ROLE;

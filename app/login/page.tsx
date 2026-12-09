@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { getAdminAccess } from "@/lib/admin/access";
 import { createClient } from "@/lib/supabase/server";
 import LoginForm from "./login-form";
 
@@ -52,7 +53,13 @@ async function LoginPageContent({ searchParams }: LoginPageProps) {
   const { data } = await supabase.auth.getClaims();
 
   if (typeof data?.claims?.sub === "string") {
-    redirect("/account");
+    const access = await getAdminAccess();
+    if (access.status === "authorized") {
+      redirect("/admin");
+    }
+    if (access.status !== "unauthenticated") {
+      redirect("/account");
+    }
   }
 
   const params = await searchParams;

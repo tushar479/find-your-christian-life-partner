@@ -3,11 +3,15 @@
 import { useActionState } from "react";
 import { signOutAction } from "@/app/auth/actions";
 
-export default function LogoutButton() {
+export default function LogoutButton({
+  className = "mt-8",
+}: {
+  className?: string;
+}) {
   const [state, formAction, isPending] = useActionState(signOutAction, null);
 
   return (
-    <form action={formAction} className="mt-8">
+    <form action={formAction} className={className}>
       {state?.status === "error" && (
         <p aria-live="polite" className="mb-4 text-sm text-red-700" role="alert">
           {state.message}

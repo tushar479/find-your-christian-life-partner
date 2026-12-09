@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getAdminAccess } from "@/lib/admin/access";
+import AdminHeader from "@/app/admin/_components/admin-header";
 import { getCountryOptions } from "@/lib/onboarding/options";
 import PricingForm from "./_components/pricing-form";
 import {
@@ -345,6 +346,7 @@ async function AdminPricingContent({
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+      <AdminHeader />
       <header className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

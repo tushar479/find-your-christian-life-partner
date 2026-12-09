@@ -10,6 +10,7 @@ import {
   SIGNED_PREVIEW_TTL_SECONDS,
 } from "@/lib/photos/storage";
 import { getAdminAccess } from "@/lib/admin/access";
+import AdminHeader from "@/app/admin/_components/admin-header";
 import {
   type AdminProfileDetails,
   type AdminReviewPhoto,
@@ -358,6 +359,7 @@ async function AdminReviewContent() {
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 sm:px-6">
+      <AdminHeader />
       <header className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm">
         <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#8a6a2f]">
           Administrator
@@ -379,6 +381,12 @@ async function AdminReviewContent() {
           href="/admin/pricing"
         >
           Membership pricing
+        </Link>
+        <Link
+          className="ml-3 mt-4 inline-flex min-h-11 items-center rounded-lg border border-[#18314f] px-4 py-2.5 font-semibold text-[#18314f] hover:bg-slate-50"
+          href="/admin/reports"
+        >
+          Member safety reports
         </Link>
       </header>
 

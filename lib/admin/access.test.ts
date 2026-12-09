@@ -65,6 +65,24 @@ test("ordinary authenticated members are forbidden", async () => {
   assert.deepEqual(result, { status: "forbidden" });
 });
 
+test("signed-out sessions are denied before the administrator role check", async () => {
+  const { getAdminAccess } = await accessPromise;
+  state.onboardingAccess = { status: "unauthenticated" };
+
+  assert.deepEqual(await getAdminAccess(), {
+    status: "unauthenticated",
+  });
+  assert.deepEqual(state.rpcCalls, []);
+});
+
+test("session verification failures remain unavailable and fail closed", async () => {
+  const { getAdminAccess } = await accessPromise;
+  state.onboardingAccess = { status: "unavailable" };
+
+  assert.deepEqual(await getAdminAccess(), { status: "unavailable" });
+  assert.deepEqual(state.rpcCalls, []);
+});
+
 test("failed or malformed administrator checks fail closed", async () => {
   const { getAdminAccess } = await accessPromise;
   const originalConsoleError = console.error;
