@@ -617,6 +617,7 @@ export function validateBasicForm(
 
 export function validateLocationForm(
   values: LocationFormValues,
+  options: { requireSubmissionFields?: boolean } = {},
 ): ValidationResult<LocationProfileFields> {
   const errors: Record<string, string> = {};
   const countryCode = trimmed(values.country_code).toUpperCase();
@@ -624,6 +625,24 @@ export function validateLocationForm(
   const city = trimmed(values.city);
   const indianStateOrRegion = trimmed(values.indian_state_or_region);
   const indianCityOrRegion = trimmed(values.indian_city_or_region_of_origin);
+
+  if (options.requireSubmissionFields && !countryCode) {
+    errors.country_code = "Choose your country of residence before continuing.";
+  }
+  if (options.requireSubmissionFields && !stateProvince) {
+    errors.state_province = "Enter your state or province before continuing.";
+  }
+  if (options.requireSubmissionFields && !city) {
+    errors.city = "Enter your city before continuing.";
+  }
+  if (
+    options.requireSubmissionFields &&
+    values.is_of_indian_origin !== "true" &&
+    values.is_of_indian_origin !== "false"
+  ) {
+    errors.is_of_indian_origin =
+      "Choose Yes or No for the Indian-origin question before continuing.";
+  }
 
   if (countryCode && !isSupportedCountryCode(countryCode)) {
     errors.country_code = "Choose a supported country from the list.";
@@ -1048,12 +1067,20 @@ export function validateFamilyForm(
 
 export function validatePreferencesForm(
   values: PreferencesFormValues,
+  options: { requireSubmissionFields?: boolean } = {},
 ): ValidationResult<PartnerPreferencesFields> {
   const errors: Record<string, string> = {};
   const minimumAgeValue = trimmed(values.minimum_age);
   const maximumAgeValue = trimmed(values.maximum_age);
   let minimumAge: number | null = null;
   let maximumAge: number | null = null;
+
+  if (options.requireSubmissionFields && !minimumAgeValue) {
+    errors.minimum_age = "Choose a minimum age before continuing.";
+  }
+  if (options.requireSubmissionFields && !maximumAgeValue) {
+    errors.maximum_age = "Choose a maximum age before continuing.";
+  }
 
   if (minimumAgeValue) {
     minimumAge = parseOptionalInteger(
@@ -1149,6 +1176,10 @@ export function validatePreferencesForm(
 
   validateOptionalText(errors, "faith_expectations", faithExpectations, 1500);
   validateOptionalText(errors, "other_preferences", otherPreferences, 1500);
+  if (options.requireSubmissionFields && !faithExpectations) {
+    errors.faith_expectations =
+      "Add your faith expectations before continuing.";
+  }
 
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };

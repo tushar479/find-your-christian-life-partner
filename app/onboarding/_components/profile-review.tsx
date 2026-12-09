@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { ProfileReviewData } from "@/lib/onboarding/data";
+import type {
+  OnboardingResumeRoute,
+  ProfileReviewData,
+} from "@/lib/onboarding/data";
 import ReviewControls from "@/app/onboarding/review/review-controls";
 import type {
   ConsentDocument,
@@ -15,6 +18,21 @@ type ReviewRoute =
   | "/onboarding/education"
   | "/onboarding/family"
   | "/onboarding/preferences";
+
+type EditableProfileRoute = Exclude<
+  OnboardingResumeRoute,
+  "/onboarding/review"
+>;
+
+const ROUTE_LABELS: Record<EditableProfileRoute, string> = {
+  "/onboarding/basic": "Basic Information",
+  "/onboarding/location": "Location & Background",
+  "/onboarding/faith": "Christian Faith",
+  "/onboarding/church": "Church Information",
+  "/onboarding/education": "Education & Career",
+  "/onboarding/family": "Family & Lifestyle",
+  "/onboarding/preferences": "Partner Preferences",
+};
 
 function PrivacyBadge({ label }: { label: string }) {
   return (
@@ -110,16 +128,20 @@ function ReviewFields({ children }: { children: ReactNode }) {
 export default function ProfileReview({
   data,
   allSectionsHaveSavedInformation,
+  incompleteProfileHref,
   phoneVerified,
   profileStatus,
+  memberReviewMessage,
   consentDocuments,
   acceptedConsentDocumentIds,
   readiness,
 }: {
   data: ProfileReviewData;
   allSectionsHaveSavedInformation: boolean;
+  incompleteProfileHref?: EditableProfileRoute;
   phoneVerified: boolean;
   profileStatus: string;
+  memberReviewMessage: string | null;
   consentDocuments: ConsentDocument[];
   acceptedConsentDocumentIds: string[];
   readiness: ReviewReadiness;
@@ -154,19 +176,29 @@ export default function ProfileReview({
             Submission status: Under review.
           </p>
         ) : changesRequested ? (
-          <p
-            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
+          <div
+            className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm leading-6 text-[#5b4827]"
             role="status"
           >
-            Submission status: Changes requested.
-          </p>
+            <p className="font-semibold">Submission status: Changes requested.</p>
+            <p className="mt-2">
+              {memberReviewMessage?.trim()
+                ? memberReviewMessage
+                : "No additional review guidance is available. Contact support before resubmitting."}
+            </p>
+          </div>
         ) : isRejected ? (
-          <p
+          <div
             className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
             role="status"
           >
-            Submission status: Rejected.
-          </p>
+            <p className="font-semibold">Submission status: Rejected.</p>
+            <p className="mt-2">
+              {memberReviewMessage?.trim()
+                ? memberReviewMessage
+                : "No additional review guidance is available. Contact support for next steps."}
+            </p>
+          </div>
         ) : !isApproved && (
           <p
             className="mt-4 rounded-xl border border-[#e5d9bd] bg-[#fbf8f0] px-4 py-3 text-sm font-medium leading-6 text-[#5b4827]"
@@ -177,9 +209,21 @@ export default function ProfileReview({
         )}
         <p className="mt-3 text-sm text-slate-600" role="status">
           {allSectionsHaveSavedInformation
-            ? "All profile sections have saved information."
-            : "Some sections still need saved information."}
+            ? "All required profile information is complete."
+            : "Some required profile information is incomplete."}
         </p>
+        {!allSectionsHaveSavedInformation && incompleteProfileHref && (
+          <p className="mt-2 text-sm leading-6 text-slate-700">
+            Start with{" "}
+            <Link
+              className="font-semibold text-[#18314f] underline underline-offset-2"
+              href={incompleteProfileHref}
+            >
+              {ROUTE_LABELS[incompleteProfileHref]}
+            </Link>{" "}
+            to complete the first missing section.
+          </p>
+        )}
       </header>
 
       <ReviewSection

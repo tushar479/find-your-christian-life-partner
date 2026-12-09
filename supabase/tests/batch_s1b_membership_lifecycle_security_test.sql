@@ -16,11 +16,16 @@ VALUES
   ('73000000-0000-0000-0000-000000000001', 'batch-s1b-member@example.invalid', pg_catalog.now(), '{}'::jsonb),
   ('73000000-0000-0000-0000-000000000002', 'batch-s1b-expired@example.invalid', pg_catalog.now(), '{}'::jsonb),
   ('73000000-0000-0000-0000-000000000003', 'batch-s1b-unapproved@example.invalid', pg_catalog.now(), '{}'::jsonb),
-  ('73000000-0000-0000-0000-000000000004', 'batch-s1b-suspended@example.invalid', pg_catalog.now(), '{}'::jsonb);
+  ('73000000-0000-0000-0000-000000000004', 'batch-s1b-suspended@example.invalid', pg_catalog.now(), '{}'::jsonb),
+  ('73000000-0000-0000-0000-000000000005', 'batch-s1b-unlinked@example.invalid', pg_catalog.now(), '{}'::jsonb);
 
 UPDATE public.users
 SET account_status = 'active'
-WHERE id = '73000000-0000-0000-0000-000000000002';
+WHERE id IN (
+  '73000000-0000-0000-0000-000000000002',
+  '73000000-0000-0000-0000-000000000003',
+  '73000000-0000-0000-0000-000000000005'
+);
 
 UPDATE public.users
 SET account_status = 'suspended'
@@ -31,7 +36,8 @@ VALUES
   ('73000000-0000-0000-0000-000000000001', 'approved'),
   ('73000000-0000-0000-0000-000000000002', 'approved'),
   ('73000000-0000-0000-0000-000000000003', 'under_review'),
-  ('73000000-0000-0000-0000-000000000004', 'approved');
+  ('73000000-0000-0000-0000-000000000004', 'approved'),
+  ('73000000-0000-0000-0000-000000000005', 'approved');
 
 INSERT INTO public.payments (
   id,
@@ -153,6 +159,18 @@ VALUES
     NULL,
     'paid',
     pg_catalog.now()
+  ),
+  (
+    '73100000-0000-0000-0000-000000000010',
+    '73000000-0000-0000-0000-000000000005',
+    'test_provider',
+    'membership',
+    10000,
+    'USD',
+    'batch-s1b-unlinked-payment',
+    NULL,
+    'paid',
+    pg_catalog.now()
   );
 
 INSERT INTO private.memberships (
@@ -168,6 +186,33 @@ SELECT
   period.starts_at + INTERVAL '12 months'
 FROM (
   SELECT pg_catalog.statement_timestamp() - INTERVAL '13 months' AS starts_at
+) AS period;
+
+INSERT INTO private.memberships (
+  user_id,
+  verified_payment_id,
+  starts_at,
+  expires_at
+)
+SELECT
+  fixture.user_id,
+  fixture.payment_id,
+  period.starts_at,
+  period.starts_at + INTERVAL '12 months'
+FROM (
+  VALUES
+    (
+      '73000000-0000-0000-0000-000000000003'::uuid,
+      '73100000-0000-0000-0000-000000000007'::uuid
+    ),
+    (
+      '73000000-0000-0000-0000-000000000004'::uuid,
+      '73100000-0000-0000-0000-000000000008'::uuid
+    )
+) AS fixture(user_id, payment_id)
+CROSS JOIN (
+  SELECT
+    pg_catalog.statement_timestamp() - INTERVAL '1 minute' AS starts_at
 ) AS period;
 
 SELECT ok(
@@ -430,6 +475,58 @@ SELECT is(
   false,
   'expired membership does not grant discovery entitlement'
 );
+
+RESET ROLE;
+SELECT is(
+  private.is_active_paid_member('73000000-0000-0000-0000-000000000001'),
+  true,
+  'shared entitlement predicate accepts a current verified membership'
+);
+SELECT is(
+  private.is_active_paid_member('73000000-0000-0000-0000-000000000002'),
+  false,
+  'shared entitlement predicate rejects an expired membership'
+);
+SELECT is(
+  private.is_active_paid_member('73000000-0000-0000-0000-000000000003'),
+  false,
+  'shared entitlement predicate rejects an unapproved profile'
+);
+SELECT is(
+  private.is_active_paid_member('73000000-0000-0000-0000-000000000004'),
+  false,
+  'shared entitlement predicate rejects a suspended account'
+);
+SELECT is(
+  private.is_active_paid_member('73000000-0000-0000-0000-000000000005'),
+  false,
+  'paid payment without a membership link or provider reference grants no entitlement'
+);
+SELECT ok(
+  NOT pg_catalog.has_function_privilege(
+    'authenticated',
+    'private.is_active_paid_member(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'service_role',
+    'private.is_active_paid_member(uuid)',
+    'EXECUTE'
+  ),
+  'shared private entitlement predicate grants no direct member or service-role execution'
+);
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '73000000-0000-0000-0000-000000000002',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"73000000-0000-0000-0000-000000000002","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
 
 SELECT is(
   (

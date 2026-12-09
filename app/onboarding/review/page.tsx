@@ -19,6 +19,7 @@ type ReviewSubmissionData = {
   acceptedDocumentIds: string[];
   phoneVerified: boolean;
   profileStatus: string;
+  memberReviewMessage: string | null;
   readiness: ReturnType<typeof buildReviewReadiness>;
 };
 
@@ -138,6 +139,33 @@ async function loadReviewSubmissionData(
       phone.phone_verified_at,
   );
   const photos = photosResult.data ?? [];
+  let memberReviewMessage: string | null = null;
+  if (
+    profileResult.data.profile_status === "changes_required" ||
+    profileResult.data.profile_status === "rejected"
+  ) {
+    const feedbackResult = await supabase.rpc(
+      "get_own_profile_review_message",
+    );
+    if (feedbackResult.error) {
+      console.error("Unable to load profile review feedback.", {
+        table: "audit_log_feedback",
+        code: feedbackResult.error.code,
+      });
+      return { ok: false };
+    }
+    if (
+      feedbackResult.data !== null &&
+      typeof feedbackResult.data !== "string"
+    ) {
+      console.error("Unable to load profile review feedback.", {
+        table: "audit_log_feedback",
+        code: "invalid_result",
+      });
+      return { ok: false };
+    }
+    memberReviewMessage = feedbackResult.data;
+  }
   const readiness = buildReviewReadiness({
     allProfileSectionsComplete,
     emailConfirmed: true,
@@ -158,6 +186,7 @@ async function loadReviewSubmissionData(
       acceptedDocumentIds,
       phoneVerified,
       profileStatus: profileResult.data.profile_status,
+      memberReviewMessage,
       readiness,
     },
   };
@@ -226,9 +255,13 @@ async function ProfileReviewPageContent() {
       allSectionsHaveSavedInformation={
         resume.values === "/onboarding/review"
       }
+      incompleteProfileHref={
+        resume.values === "/onboarding/review" ? undefined : resume.values
+      }
       data={review.values}
       phoneVerified={submission.values.phoneVerified}
       profileStatus={submission.values.profileStatus}
+      memberReviewMessage={submission.values.memberReviewMessage}
       consentDocuments={submission.values.documents}
       acceptedConsentDocumentIds={submission.values.acceptedDocumentIds}
       readiness={submission.values.readiness}

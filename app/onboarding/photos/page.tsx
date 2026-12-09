@@ -32,13 +32,19 @@ function isPhotoRow(value: unknown): value is PhotoManagementPhoto {
   );
 }
 
-function readOnlyReason(accountStatus: string, profileStatus: string) {
+function readOnlyReason(
+  accountStatus: string,
+  profileStatus: string,
+  hasActiveMembership: boolean,
+) {
   if (accountStatus !== "pending") {
     if (accountStatus === "suspended") {
       return "Photo changes are unavailable while your account is suspended.";
     }
     if (accountStatus === "active") {
-      return "Your profile has been submitted, so photo changes are read-only.";
+      return hasActiveMembership
+        ? "Your approved photos are read-only until a replacement has been approved."
+        : "An active membership is required to manage approved-member photos.";
     }
     return "Photo editing is currently unavailable for this account.";
   }
@@ -86,7 +92,13 @@ async function PhotoManagementPageContent() {
     );
   }
 
-  const [accountResult, profileResult, photosResult, adminCheckResult] =
+  const [
+    accountResult,
+    profileResult,
+    photosResult,
+    adminCheckResult,
+    membershipResult,
+  ] =
     await Promise.all([
       access.supabase
         .from("users")
@@ -107,6 +119,7 @@ async function PhotoManagementPageContent() {
         .is("removed_at", null)
         .order("display_order", { ascending: true }),
       access.supabase.rpc("is_current_user_admin"),
+      access.supabase.rpc("current_user_has_active_membership"),
     ]);
 
   const lookupErrors = [
@@ -114,6 +127,7 @@ async function PhotoManagementPageContent() {
     ["profile", profileResult.error],
     ["photos", photosResult.error],
     ["admin_check", adminCheckResult.error],
+    ["membership_check", membershipResult.error],
   ] as const;
   let hasLookupError = false;
   for (const [lookup, error] of lookupErrors) {
@@ -129,11 +143,21 @@ async function PhotoManagementPageContent() {
   if (
     hasLookupError ||
     typeof adminCheckResult.data !== "boolean" ||
+    typeof membershipResult.data !== "boolean" ||
     adminCheckResult.data
   ) {
     if (!hasLookupError && typeof adminCheckResult.data !== "boolean") {
       console.error("Photo management lookup failed.", {
         lookup: "admin_check",
+        code: "unknown",
+      });
+    }
+    if (
+      !hasLookupError &&
+      typeof membershipResult.data !== "boolean"
+    ) {
+      console.error("Photo management lookup failed.", {
+        lookup: "membership_check",
         code: "unknown",
       });
     }
@@ -171,18 +195,28 @@ async function PhotoManagementPageContent() {
     );
   }
 
+  const isActiveMember =
+    account.account_status === "active" &&
+    profile.profile_status === "approved" &&
+    membershipResult.data;
   const canEdit =
-    account.account_status === "pending" &&
-    ["draft", "changes_required"].includes(profile.profile_status);
+    (account.account_status === "pending" &&
+      ["draft", "changes_required"].includes(profile.profile_status)) ||
+    isActiveMember;
 
   return (
     <PhotoManagementClient
       canEdit={canEdit}
+      isActiveMember={isActiveMember}
       photos={photoRows}
       readOnlyMessage={
         canEdit
           ? null
-          : readOnlyReason(account.account_status, profile.profile_status)
+          : readOnlyReason(
+              account.account_status,
+              profile.profile_status,
+              membershipResult.data,
+            )
       }
     />
   );

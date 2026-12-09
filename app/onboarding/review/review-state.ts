@@ -17,7 +17,18 @@ export const INITIAL_REVIEW_ACTION_STATE: ReviewActionState = {
 export type ReviewActionState = {
   status: "idle" | "success" | "error";
   message: string;
+  href?: ReviewActionHref;
 };
+
+export type ReviewActionHref =
+  | "/onboarding/basic"
+  | "/onboarding/location"
+  | "/onboarding/faith"
+  | "/onboarding/church"
+  | "/onboarding/education"
+  | "/onboarding/family"
+  | "/onboarding/preferences"
+  | "/onboarding/photos";
 
 export type ConsentDocument = {
   id: string;

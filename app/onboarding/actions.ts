@@ -401,7 +401,11 @@ export async function saveLocationAction(
     return accessFailure(access.status);
   }
 
-  const validation = validateLocationForm(getLocationFormValues(formData));
+  const intent = getString(formData, "intent");
+  const validation = validateLocationForm(
+    getLocationFormValues(formData),
+    { requireSubmissionFields: intent !== "exit" },
+  );
   if (!validation.ok) {
     return {
       status: "error",
@@ -422,7 +426,6 @@ export async function saveLocationAction(
 
   refreshOnboardingPages();
 
-  const intent = getString(formData, "intent");
   if (intent === "exit") {
     redirect("/account");
   }
@@ -665,8 +668,10 @@ export async function savePreferencesAction(
     return accessFailure(access.status);
   }
 
+  const intent = getString(formData, "intent");
   const validation = validatePreferencesForm(
     getPreferencesFormValues(formData),
+    { requireSubmissionFields: intent !== "exit" },
   );
   if (!validation.ok) {
     return {
@@ -688,10 +693,10 @@ export async function savePreferencesAction(
 
   refreshOnboardingPages();
 
-  if (getString(formData, "intent") === "exit") {
+  if (intent === "exit") {
     redirect("/account");
   }
-  if (getString(formData, "intent") === "continue") {
+  if (intent === "continue") {
     redirect("/onboarding/review");
   }
 

@@ -63,6 +63,16 @@ export type DraftLoadResult<T> =
   | { ok: true; values: T }
   | { ok: false };
 
+export type OnboardingResumeRoute =
+  | "/onboarding/basic"
+  | "/onboarding/location"
+  | "/onboarding/faith"
+  | "/onboarding/church"
+  | "/onboarding/education"
+  | "/onboarding/family"
+  | "/onboarding/preferences"
+  | "/onboarding/review";
+
 export type ProfileReviewData = {
   basic: {
     displayName: string | null;
@@ -297,9 +307,10 @@ export async function loadProfileReviewData(
     Number.isInteger(minimumAge) &&
     Number.isInteger(maximumAge) &&
     minimumAge >= 18 &&
+    minimumAge <= 100 &&
+    maximumAge >= 18 &&
     maximumAge <= 100 &&
     minimumAge <= maximumAge;
-  const hasNoAgePreference = minimumAge == null && maximumAge == null;
   const preferredStates = asStringArray(
     preferences?.preferred_states_provinces,
   )
@@ -455,11 +466,11 @@ export async function loadProfileReviewData(
             : null,
       },
       preferences: {
-        ageRange: hasNoAgePreference
-          ? "No age preference"
-          : hasValidAgeRange
-            ? `${minimumAge} to ${maximumAge}`
-            : "Not available",
+        ageRange: hasValidAgeRange
+          ? minimumAge === 18 && maximumAge === 100
+            ? "Any adult age (18 to 100)"
+            : `${minimumAge} to ${maximumAge}`
+          : "Not provided",
         countries: preferredCountries || "No preference",
         states: preferredStates.length
           ? preferredStates.join(", ")
@@ -499,10 +510,15 @@ export async function loadProfileReviewData(
   };
 }
 
+type BasicDraftValues = BasicFormValues & {
+  phone_country_code: string;
+  phone_e164: string;
+};
+
 export async function loadBasicDraft(
   supabase: SupabaseClient,
   userId: string,
-): Promise<DraftLoadResult<BasicFormValues>> {
+): Promise<DraftLoadResult<BasicDraftValues>> {
   const [profileResult, contactResult] = await Promise.all([
     supabase
       .from("profiles")
@@ -512,7 +528,7 @@ export async function loadBasicDraft(
     supabase
       .from("private_contacts")
       .select(
-        "legal_first_name,legal_middle_name,legal_last_name,phone_country_iso,phone_country_code,phone_number",
+        "legal_first_name,legal_middle_name,legal_last_name,phone_country_iso,phone_country_code,phone_number,phone_e164",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -544,6 +560,8 @@ export async function loadBasicDraft(
       marital_status: asString(profile?.marital_status),
       phone_country_iso: asString(contact?.phone_country_iso),
       phone_number: asString(contact?.phone_number),
+      phone_country_code: asString(contact?.phone_country_code),
+      phone_e164: asString(contact?.phone_e164),
     },
   };
 }
@@ -780,7 +798,7 @@ export async function loadPreferencesDraft(
 export async function getResumeDestination(
   supabase: SupabaseClient,
   userId: string,
-): Promise<DraftLoadResult<string>> {
+): Promise<DraftLoadResult<OnboardingResumeRoute>> {
   const [
     basicResult,
     locationResult,
@@ -812,16 +830,20 @@ export async function getResumeDestination(
   }
 
   const basic = basicResult.values;
+  const age = calculateAge(basic.date_of_birth);
   const basicComplete = Boolean(
     basic.legal_first_name.trim() &&
       basic.legal_last_name.trim() &&
       basic.display_first_name.trim() &&
-      basic.date_of_birth &&
+      age !== null &&
+      age >= 18 &&
       basic.gender &&
       basic.height_cm &&
       basic.marital_status &&
       basic.phone_country_iso &&
-      basic.phone_number,
+      basic.phone_country_code &&
+      basic.phone_number &&
+      basic.phone_e164,
   );
 
   if (!basicComplete) {
@@ -842,7 +864,7 @@ export async function getResumeDestination(
 
   const faith = faithResult.values;
   const faithComplete = Boolean(
-    faith.christian_faith_confirmed !== "" &&
+    faith.christian_faith_confirmed === "true" &&
       faith.denomination_code &&
       (faith.denomination_code !== "other" ||
         faith.denomination_other.trim()) &&
@@ -862,6 +884,8 @@ export async function getResumeDestination(
         (church.church_name.trim() &&
           church.church_country_code &&
           church.church_city.trim() &&
+          church.attendance_frequency &&
+          church.ministry_involvement !== "" &&
           (church.ministry_involvement !== "true" ||
             church.ministry_description.trim()))),
   );
@@ -875,6 +899,7 @@ export async function getResumeDestination(
     education.education_level &&
       education.occupation_category &&
       education.occupation_title.trim() &&
+      education.employment_status &&
       education.mother_tongue_code,
   );
 
@@ -883,22 +908,32 @@ export async function getResumeDestination(
   }
 
   const family = familyResult.values;
-  if (!family.about_me.trim()) {
+  if (
+    !family.about_me.trim() ||
+    !family.willing_to_relocate ||
+    !family.smoking ||
+    !family.alcohol_use ||
+    family.has_children === "" ||
+    (family.has_children === "true" &&
+      (!family.number_of_children.trim() ||
+        !family.children_living_with_member))
+  ) {
     return { ok: true, values: "/onboarding/family" };
   }
 
   const preferences = preferencesResult.values;
-  const hasMinimumAge = Boolean(preferences.minimum_age.trim());
-  const hasMaximumAge = Boolean(preferences.maximum_age.trim());
+  const minimumAge = Number(preferences.minimum_age);
+  const maximumAge = Number(preferences.maximum_age);
   const ageRangeComplete =
-    (!hasMinimumAge && !hasMaximumAge) ||
-    (hasMinimumAge &&
-      hasMaximumAge &&
-      Number(preferences.minimum_age) >= 18 &&
-      Number(preferences.minimum_age) <= 100 &&
-      Number(preferences.maximum_age) >= 18 &&
-      Number(preferences.maximum_age) <= 100 &&
-      Number(preferences.maximum_age) >= Number(preferences.minimum_age));
+    preferences.minimum_age.trim() !== "" &&
+    preferences.maximum_age.trim() !== "" &&
+    Number.isInteger(minimumAge) &&
+    Number.isInteger(maximumAge) &&
+    minimumAge >= 18 &&
+    minimumAge <= 100 &&
+    maximumAge >= 18 &&
+    maximumAge <= 100 &&
+    maximumAge >= minimumAge;
   const preferencesComplete = Boolean(
     preferences.faith_expectations.trim() && ageRangeComplete,
   );

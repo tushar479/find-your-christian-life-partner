@@ -5,8 +5,6 @@ import { requireOnboardingPageAccess } from "@/lib/onboarding/auth";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const EDITABLE_PROFILE_STATUSES = ["draft", "changes_required"];
-
 export type PhotoActionResult =
   | { ok: true }
   | {
@@ -19,6 +17,7 @@ export type PhotoActionResult =
         | "profile_locked"
         | "invalid_photo"
         | "photo_not_found"
+        | "active_member_requires_approved_photo"
         | "failed";
     };
 
@@ -34,6 +33,20 @@ type PhotoActionFailureCode = Extract<
 type PhotoEditGate =
   | { ok: true; access: AuthenticatedPageAccess }
   | { ok: false; code: PhotoActionFailureCode };
+
+export function canManageOwnPhotos(
+  accountStatus: string | null | undefined,
+  profileStatus: string | null | undefined,
+  hasActiveMembership: boolean,
+): boolean {
+  return (
+    (accountStatus === "pending" &&
+      (profileStatus === "draft" || profileStatus === "changes_required")) ||
+    (accountStatus === "active" &&
+      profileStatus === "approved" &&
+      hasActiveMembership)
+  );
+}
 
 function logLookupFailure(lookup: string, errorCode?: string) {
   console.error("Photo action authorization lookup failed.", {
@@ -56,20 +69,25 @@ async function checkPhotoEditAccess(photoId: string): Promise<PhotoEditGate> {
   }
 
   try {
-    const [accountResult, profileResult, adminCheckResult] =
-      await Promise.all([
-        access.supabase
-          .from("users")
-          .select("id, account_status")
-          .eq("id", access.userId)
-          .maybeSingle(),
-        access.supabase
-          .from("profiles")
-          .select("user_id, profile_status")
-          .eq("user_id", access.userId)
-          .maybeSingle(),
-        access.supabase.rpc("is_current_user_admin"),
-      ]);
+    const [
+      accountResult,
+      profileResult,
+      adminCheckResult,
+      membershipResult,
+    ] = await Promise.all([
+      access.supabase
+        .from("users")
+        .select("id, account_status")
+        .eq("id", access.userId)
+        .maybeSingle(),
+      access.supabase
+        .from("profiles")
+        .select("user_id, profile_status")
+        .eq("user_id", access.userId)
+        .maybeSingle(),
+      access.supabase.rpc("is_current_user_admin"),
+      access.supabase.rpc("current_user_has_active_membership"),
+    ]);
 
     if (accountResult.error) {
       logLookupFailure("account", accountResult.error.code);
@@ -80,14 +98,28 @@ async function checkPhotoEditAccess(photoId: string): Promise<PhotoEditGate> {
     if (adminCheckResult.error) {
       logLookupFailure("admin_check", adminCheckResult.error.code);
     }
+    if (membershipResult.error) {
+      logLookupFailure("membership_check", membershipResult.error.code);
+    }
     if (
       accountResult.error ||
       profileResult.error ||
       adminCheckResult.error ||
-      typeof adminCheckResult.data !== "boolean"
+      membershipResult.error ||
+      typeof adminCheckResult.data !== "boolean" ||
+      typeof membershipResult.data !== "boolean"
     ) {
-      if (!adminCheckResult.error && typeof adminCheckResult.data !== "boolean") {
+      if (
+        !adminCheckResult.error &&
+        typeof adminCheckResult.data !== "boolean"
+      ) {
         logLookupFailure("admin_check");
+      }
+      if (
+        !membershipResult.error &&
+        typeof membershipResult.data !== "boolean"
+      ) {
+        logLookupFailure("membership_check");
       }
       return { ok: false, code: "unavailable" };
     }
@@ -95,16 +127,14 @@ async function checkPhotoEditAccess(photoId: string): Promise<PhotoEditGate> {
     if (
       adminCheckResult.data ||
       !accountResult.data ||
-      accountResult.data.id !== access.userId
-    ) {
-      return { ok: false, code: "ineligible" };
-    }
-
-    if (
-      accountResult.data.account_status !== "pending" ||
+      accountResult.data.id !== access.userId ||
       !profileResult.data ||
       profileResult.data.user_id !== access.userId ||
-      !EDITABLE_PROFILE_STATUSES.includes(profileResult.data.profile_status)
+      !canManageOwnPhotos(
+        accountResult.data.account_status,
+        profileResult.data.profile_status,
+        membershipResult.data,
+      )
     ) {
       return { ok: false, code: "profile_locked" };
     }
@@ -144,6 +174,18 @@ async function updatePhoto(photoId: string, rpcName: string) {
     });
     if (error) {
       console.error("Photo management update failed.");
+      if (error.message === "active_member_requires_approved_photo") {
+        return {
+          ok: false as const,
+          code: "active_member_requires_approved_photo" as const,
+        };
+      }
+      if (error.message === "profile_not_editable") {
+        return { ok: false as const, code: "profile_locked" as const };
+      }
+      if (error.message === "photo_not_found") {
+        return { ok: false as const, code: "photo_not_found" as const };
+      }
       return { ok: false as const, code: "failed" as const };
     }
 

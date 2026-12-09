@@ -342,6 +342,148 @@ SELECT throws_ok(
 );
 RESET ROLE;
 
+UPDATE public.profiles
+SET display_first_name = 'Member'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET country_code = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SELECT set_config('request.jwt.claim.sub', '45000000-0000-0000-0000-000000000004', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"45000000-0000-0000-0000-000000000004","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'location_incomplete',
+  'country of residence is required for submission'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET country_code = 'US'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET state_province = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'location_incomplete',
+  'state or province of residence is required for submission'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET state_province = 'California'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET city = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'location_incomplete',
+  'city of residence is required for submission'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET city = 'San Diego'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET is_of_indian_origin = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'location_incomplete',
+  'Indian-origin Yes/No answer is required for submission'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET is_of_indian_origin = false
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET christian_faith_confirmed = false
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'christian_faith_incomplete',
+  'incomplete faith information remains required'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET christian_faith_confirmed = true
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET church_attendance_status = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'church_information_incomplete',
+  'church status remains required'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET church_attendance_status = 'no'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET employment_status = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'education_and_career_incomplete',
+  'education and career information remains required'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET employment_status = 'employed'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.profiles
+SET about_me = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'family_and_lifestyle_incomplete',
+  'family and lifestyle information remains required'
+);
+RESET ROLE;
+UPDATE public.profiles
+SET about_me = 'A complete test profile.'
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
+UPDATE public.partner_preferences
+SET minimum_age = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+SET LOCAL ROLE authenticated;
+SELECT throws_ok(
+  'SELECT public.submit_profile_for_review()',
+  'P0001',
+  'partner_preferences_incomplete',
+  'partner preferences remain required'
+);
+RESET ROLE;
+UPDATE public.partner_preferences
+SET minimum_age = 18
+WHERE user_id = '45000000-0000-0000-0000-000000000004';
+
 SELECT set_config('request.jwt.claim.sub', '45000000-0000-0000-0000-000000000005', true);
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);
 SELECT set_config('request.jwt.claims', '{"sub":"45000000-0000-0000-0000-000000000005","role":"authenticated"}', true);
@@ -398,6 +540,47 @@ SELECT ok(
   ),
   'valid submission fixture has no payment'
 );
+
+UPDATE public.profiles
+SET
+  profile_status = 'draft',
+  is_of_indian_origin = true,
+  indian_state_or_region = NULL,
+  indian_city_or_region_of_origin = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000009';
+SELECT set_config('request.jwt.claim.sub', '45000000-0000-0000-0000-000000000009', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"45000000-0000-0000-0000-000000000009","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(
+  'SELECT public.submit_profile_for_review()',
+  'Indian origin Yes with both optional origin details blank can submit'
+);
+RESET ROLE;
+
+UPDATE public.profiles
+SET
+  profile_status = 'draft',
+  is_of_indian_origin = true,
+  indian_state_or_region = 'Kerala',
+  indian_city_or_region_of_origin = 'Kochi'
+WHERE user_id = '45000000-0000-0000-0000-000000000010';
+SELECT set_config('request.jwt.claim.sub', '45000000-0000-0000-0000-000000000010', true);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"45000000-0000-0000-0000-000000000010","role":"authenticated"}', true);
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(
+  'SELECT public.submit_profile_for_review()',
+  'Indian origin Yes with populated optional origin details can submit'
+);
+RESET ROLE;
+
+UPDATE public.profiles
+SET
+  is_of_indian_origin = false,
+  indian_state_or_region = NULL,
+  indian_city_or_region_of_origin = NULL
+WHERE user_id = '45000000-0000-0000-0000-000000000001';
 SELECT set_config('request.jwt.claim.sub', '45000000-0000-0000-0000-000000000001', true);
 SELECT set_config('request.jwt.claim.role', 'authenticated', true);
 SELECT set_config('request.jwt.claims', '{"sub":"45000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
@@ -416,7 +599,7 @@ SELECT is(
 );
 SELECT lives_ok(
   'SELECT public.submit_profile_for_review()',
-  'eligible profile submits without payment'
+  'Indian origin No with blank optional origin details submits without payment'
 );
 SELECT is(
   (
@@ -673,6 +856,95 @@ SELECT is(
   ),
   1,
   'rejection retains audit logging'
+);
+
+UPDATE public.photos
+SET
+  review_status = 'rejected',
+  reviewed_at = pg_catalog.now(),
+  reviewed_by = '45000000-0000-0000-0000-000000000003',
+  rejection_reason_to_member = 'Please upload a different photo.'
+WHERE id = '45200000-0000-0000-0000-000000000009';
+
+SELECT throws_ok(
+  $$UPDATE public.profiles
+    SET profile_status = 'under_review'
+    WHERE user_id = '45000000-0000-0000-0000-000000000009'$$,
+  'P0001',
+  'photos_rejected_require_removal',
+  'resubmission is blocked while a rejected photo remains active'
+);
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '45000000-0000-0000-0000-000000000009',
+  true
+);
+SELECT set_config(
+  'request.jwt.claim.role',
+  'authenticated',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"45000000-0000-0000-0000-000000000009","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  public.get_own_profile_review_message(),
+  'Please update the profile.',
+  'member can read the latest correction message for their own profile'
+);
+SELECT lives_ok(
+  $$SELECT public.remove_own_photo(
+      '45200000-0000-0000-0000-000000000009'
+    )$$,
+  'member can remove their rejected photo while correcting the profile'
+);
+RESET ROLE;
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '45000000-0000-0000-0000-000000000008',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"45000000-0000-0000-0000-000000000008","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  public.get_own_profile_review_message(),
+  NULL,
+  'member cannot read another profile correction message'
+);
+RESET ROLE;
+
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '45000000-0000-0000-0000-000000000010',
+  true
+);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"45000000-0000-0000-0000-000000000010","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  public.get_own_profile_review_message(),
+  'This test profile is not eligible.',
+  'rejected member can read their own decision explanation'
+);
+RESET ROLE;
+
+SELECT lives_ok(
+  $$UPDATE public.profiles
+    SET profile_status = 'under_review'
+    WHERE user_id = '45000000-0000-0000-0000-000000000009'$$,
+  'resubmission transition is available after removing the rejected photo'
 );
 
 SELECT * FROM finish();

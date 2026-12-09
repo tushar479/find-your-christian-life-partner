@@ -16,14 +16,24 @@ VALUES
   ('74000000-0000-4000-8000-000000000001', 'batch-s3-paid@example.invalid', pg_catalog.now(), '{}'::jsonb),
   ('74000000-0000-4000-8000-000000000002', 'batch-s3-country@example.invalid', pg_catalog.now(), '{}'::jsonb),
   ('74000000-0000-4000-8000-000000000003', 'batch-s3-dispute@example.invalid', pg_catalog.now(), '{}'::jsonb),
-  ('74000000-0000-4000-8000-000000000004', 'batch-s3-failed@example.invalid', pg_catalog.now(), '{}'::jsonb);
+  ('74000000-0000-4000-8000-000000000004', 'batch-s3-failed@example.invalid', pg_catalog.now(), '{}'::jsonb),
+  ('74000000-0000-4000-8000-000000000005', 'batch-s3-admin@example.invalid', pg_catalog.now(), '{}'::jsonb),
+  ('74000000-0000-4000-8000-000000000006', 'batch-s3-unlinked@example.invalid', pg_catalog.now(), '{}'::jsonb);
+
+UPDATE public.users
+SET role = 'admin'
+WHERE id = '74000000-0000-4000-8000-000000000005';
+UPDATE public.users
+SET account_status = 'active'
+WHERE id = '74000000-0000-4000-8000-000000000006';
 
 INSERT INTO public.profiles (user_id, profile_status)
 VALUES
   ('74000000-0000-4000-8000-000000000001', 'approved'),
   ('74000000-0000-4000-8000-000000000002', 'approved'),
   ('74000000-0000-4000-8000-000000000003', 'approved'),
-  ('74000000-0000-4000-8000-000000000004', 'approved');
+  ('74000000-0000-4000-8000-000000000004', 'approved'),
+  ('74000000-0000-4000-8000-000000000006', 'approved');
 
 INSERT INTO private.membership_pricing_versions (
   id,
@@ -106,22 +116,39 @@ INSERT INTO private.membership_price_quotes (
   created_at,
   expires_at
 )
-VALUES (
-  '74200000-0000-4000-8000-000000000005',
-  '74000000-0000-4000-8000-000000000001',
-  '74100000-0000-4000-8000-000000000001',
-  'DE',
-  'DE',
-  'USD',
-  12,
-  12000,
-  0,
-  12000,
-  90001,
-  false,
-  pg_catalog.statement_timestamp() - INTERVAL '16 minutes',
-  pg_catalog.statement_timestamp() - INTERVAL '1 minute'
-);
+VALUES
+  (
+    '74200000-0000-4000-8000-000000000005',
+    '74000000-0000-4000-8000-000000000001',
+    '74100000-0000-4000-8000-000000000001',
+    'DE',
+    'DE',
+    'USD',
+    12,
+    12000,
+    0,
+    12000,
+    90001,
+    false,
+    pg_catalog.statement_timestamp() - INTERVAL '16 minutes',
+    pg_catalog.statement_timestamp() - INTERVAL '1 minute'
+  ),
+  (
+    '74200000-0000-4000-8000-000000000006',
+    '74000000-0000-4000-8000-000000000006',
+    '74100000-0000-4000-8000-000000000001',
+    'DE',
+    'DE',
+    'USD',
+    12,
+    12000,
+    0,
+    12000,
+    90001,
+    false,
+    pg_catalog.statement_timestamp() - INTERVAL '1 minute',
+    pg_catalog.statement_timestamp() + INTERVAL '15 minutes'
+  );
 
 INSERT INTO public.payments (
   id,
@@ -183,7 +210,356 @@ VALUES
     'cs_test_s3failed',
     '74200000-0000-4000-8000-000000000004',
     'pending'
+  ),
+  (
+    '74300000-0000-4000-8000-000000000005',
+    '74000000-0000-4000-8000-000000000006',
+    'stripe',
+    'membership',
+    12000,
+    'USD',
+    'batch-s3-unlinked',
+    'cs_test_s3unlinked',
+    '74200000-0000-4000-8000-000000000006',
+    'pending'
   );
+
+UPDATE public.payments
+SET
+  status = 'paid',
+  paid_at = pg_catalog.statement_timestamp(),
+  provider_payment_id = 'pi_s3unlinked',
+  provider_billing_country = 'DE',
+  provider_billing_country_verified_at = pg_catalog.statement_timestamp()
+WHERE id = '74300000-0000-4000-8000-000000000005';
+
+SELECT ok(
+  pg_catalog.has_column_privilege(
+    'service_role',
+    'public.users',
+    'id',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'service_role',
+    'public.users',
+    'role',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'service_role',
+    'public.users',
+    'account_status',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'service_role',
+    'public.profiles',
+    'user_id',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'service_role',
+    'public.profiles',
+    'profile_status',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.users',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.profiles',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'service_role',
+    'public.users',
+    'deleted_at',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'service_role',
+    'public.profiles',
+    'date_of_birth',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'service_role',
+    'public.payments',
+    'provider_billing_country',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.users',
+    'INSERT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.users',
+    'UPDATE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.users',
+    'DELETE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.profiles',
+    'INSERT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.profiles',
+    'UPDATE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.profiles',
+    'DELETE'
+  ),
+  'service role can read only the required eligibility columns'
+);
+
+SELECT ok(
+  (
+    SELECT role.rolbypassrls
+    FROM pg_catalog.pg_roles AS role
+    WHERE role.rolname = 'service_role'
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_class AS relation
+    JOIN pg_catalog.pg_namespace AS schema
+      ON schema.oid = relation.relnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(
+      COALESCE(
+        relation.relacl,
+        pg_catalog.acldefault('r', relation.relowner)
+      )
+    ) AS privilege
+    WHERE schema.nspname = 'public'
+      AND relation.relname IN ('users', 'profiles')
+      AND privilege.grantee = 0
+      AND privilege.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_attribute AS attribute
+    JOIN pg_catalog.pg_class AS relation
+      ON relation.oid = attribute.attrelid
+    JOIN pg_catalog.pg_namespace AS schema
+      ON schema.oid = relation.relnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(attribute.attacl) AS privilege
+    WHERE schema.nspname = 'public'
+      AND relation.relname IN ('users', 'profiles')
+      AND attribute.attnum > 0
+      AND NOT attribute.attisdropped
+      AND privilege.grantee = 0
+      AND privilege.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'anon',
+    'public.users',
+    'id',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'anon',
+    'public.users',
+    'account_status',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'anon',
+    'public.profiles',
+    'user_id',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'anon',
+    'public.profiles',
+    'profile_status',
+    'SELECT'
+  ),
+  'service role bypasses RLS without public or anonymous grants'
+);
+
+SELECT ok(
+  NOT pg_catalog.has_column_privilege(
+    'anon',
+    'public.users',
+    'role',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.users',
+    'role',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.users',
+    'account_status',
+    'SELECT'
+  )
+  AND pg_catalog.has_column_privilege(
+    'authenticated',
+    'public.profiles',
+    'profile_status',
+    'SELECT'
+  )
+  AND (
+    SELECT relation.relrowsecurity
+    FROM pg_catalog.pg_class AS relation
+    JOIN pg_catalog.pg_namespace AS schema
+      ON schema.oid = relation.relnamespace
+    WHERE schema.nspname = 'public'
+      AND relation.relname = 'users'
+  )
+  AND (
+    SELECT relation.relrowsecurity
+    FROM pg_catalog.pg_class AS relation
+    JOIN pg_catalog.pg_namespace AS schema
+      ON schema.oid = relation.relnamespace
+    WHERE schema.nspname = 'public'
+      AND relation.relname = 'profiles'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_policies AS policy
+    WHERE policy.schemaname = 'public'
+      AND policy.tablename = 'users'
+      AND policy.policyname = 'users_select_own'
+      AND policy.cmd = 'SELECT'
+      AND policy.roles = ARRAY['authenticated'::name]
+      AND policy.qual ILIKE '%auth.uid%'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_policies AS policy
+    WHERE policy.schemaname = 'public'
+      AND policy.tablename = 'profiles'
+      AND policy.policyname = 'profiles_select_own'
+      AND policy.cmd = 'SELECT'
+      AND policy.roles = ARRAY['authenticated'::name]
+      AND policy.qual ILIKE '%auth.uid%'
+  ),
+  'ordinary members retain limited columns and owner-only RLS policies'
+);
+
+SELECT ok(
+  pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payments',
+    'SELECT'
+  )
+  AND pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payments',
+    'INSERT'
+  )
+  AND pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payments',
+    'UPDATE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payments',
+    'DELETE'
+  )
+  AND pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payment_refunds',
+    'SELECT'
+  )
+  AND pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payment_refunds',
+    'INSERT'
+  )
+  AND pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payment_refunds',
+    'UPDATE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'public.payment_refunds',
+    'DELETE'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'private.memberships',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'private.membership_price_quotes',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'private.stripe_webhook_events',
+    'SELECT'
+  )
+  AND NOT pg_catalog.has_table_privilege(
+    'service_role',
+    'private.stripe_payment_disputes',
+    'SELECT'
+  ),
+  'existing payment operations remain available without direct private-table access'
+);
+
+SELECT ok(
+  pg_catalog.has_function_privilege(
+    'service_role',
+    'public.process_verified_stripe_payment_event(text,text,text,timestamptz,uuid,text,text,text,bigint,text,text,text,text,jsonb)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'service_role',
+    'public.activate_membership_from_verified_payment(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.activate_membership_from_verified_payment(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'anon',
+    'public.activate_membership_from_verified_payment(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.process_verified_stripe_payment_event(text,text,text,timestamptz,uuid,text,text,text,bigint,text,text,text,text,jsonb)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'anon',
+    'public.process_verified_stripe_payment_event(text,text,text,timestamptz,uuid,text,text,text,bigint,text,text,text,text,jsonb)',
+    'EXECUTE'
+  )
+  AND pg_catalog.has_function_privilege(
+    'authenticated',
+    'public.get_own_membership_price_quote(uuid)',
+    'EXECUTE'
+  )
+  AND NOT pg_catalog.has_function_privilege(
+    'service_role',
+    'public.get_own_membership_price_quote(uuid)',
+    'EXECUTE'
+  ),
+  'S2 and S3 RPC execution remains limited to its intended roles'
+);
 
 SELECT ok(
   NOT pg_catalog.has_table_privilege(
@@ -219,6 +595,43 @@ SELECT ok(
   'event ledger is private and processing is service-role-only'
 );
 
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '74000000-0000-4000-8000-000000000001',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"74000000-0000-4000-8000-000000000001","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+
+SELECT is(
+  (
+    SELECT pg_catalog.count(account.id)::integer
+    FROM public.users AS account
+  ),
+  1,
+  'authenticated members can read only their own account row'
+);
+SELECT is(
+  (
+    SELECT pg_catalog.count(profile.user_id)::integer
+    FROM public.profiles AS profile
+  ),
+  1,
+  'authenticated members can read only their own profile row'
+);
+SELECT throws_ok(
+  $$SELECT account.role FROM public.users AS account$$,
+  '42501',
+  NULL,
+  'authenticated members cannot read account role'
+);
+
+RESET ROLE;
 SELECT set_config('request.jwt.claim.role', 'service_role', true);
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 SET LOCAL ROLE service_role;
@@ -440,6 +853,52 @@ SELECT is(
 );
 
 RESET ROLE;
+
+INSERT INTO public.photos (
+  id,
+  user_id,
+  storage_path,
+  is_primary,
+  display_order
+)
+VALUES
+  (
+    '74400000-0000-4000-8000-000000000001',
+    '74000000-0000-4000-8000-000000000001',
+    '74000000-0000-4000-8000-000000000001/74400000-0000-4000-8000-000000000001.webp',
+    true,
+    1
+  ),
+  (
+    '74400000-0000-4000-8000-000000000002',
+    '74000000-0000-4000-8000-000000000001',
+    '74000000-0000-4000-8000-000000000001/74400000-0000-4000-8000-000000000002.webp',
+    false,
+    2
+  ),
+  (
+    '74400000-0000-4000-8000-000000000003',
+    '74000000-0000-4000-8000-000000000001',
+    '74000000-0000-4000-8000-000000000001/74400000-0000-4000-8000-000000000003.webp',
+    false,
+    3
+  );
+UPDATE public.photos
+SET
+  review_status = 'approved',
+  reviewed_at = pg_catalog.now(),
+  reviewed_by = '74000000-0000-4000-8000-000000000003'
+WHERE id = '74400000-0000-4000-8000-000000000001';
+
+INSERT INTO storage.objects (bucket_id, name)
+SELECT 'profile-photos', photo.storage_path
+FROM public.photos AS photo
+WHERE photo.id IN (
+  '74400000-0000-4000-8000-000000000001',
+  '74400000-0000-4000-8000-000000000002',
+  '74400000-0000-4000-8000-000000000003'
+);
+
 SELECT set_config(
   'request.jwt.claim.sub',
   '74000000-0000-4000-8000-000000000001',
@@ -461,6 +920,106 @@ SELECT is(
   public.current_user_has_active_membership(),
   true,
   'verified successful payment grants active membership entitlement'
+);
+
+SELECT lives_ok(
+  $$SELECT * FROM public.reserve_own_photo_upload(
+      '74500000-0000-4000-8000-000000000001'
+    )$$,
+  'active paid member can reserve a staged replacement upload'
+);
+SELECT lives_ok(
+  $$SELECT public.set_own_primary_photo(
+      '74400000-0000-4000-8000-000000000001'
+    )$$,
+  'active paid member can retain an approved photo as primary'
+);
+SELECT throws_ok(
+  $$SELECT public.set_own_primary_photo(
+      '74400000-0000-4000-8000-000000000002'
+    )$$,
+  'P0001',
+  'photo_not_found',
+  'active paid member cannot make a pending replacement primary'
+);
+SELECT lives_ok(
+  $$SELECT public.remove_own_photo(
+      '74400000-0000-4000-8000-000000000003'
+    )$$,
+  'active paid member can remove a pending replacement while keeping the approved photo'
+);
+SELECT throws_ok(
+  $$SELECT public.remove_own_photo(
+      '74400000-0000-4000-8000-000000000001'
+    )$$,
+  'P0001',
+  'active_member_requires_approved_photo',
+  'active paid member cannot remove the last approved photo'
+);
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.photos AS photo
+    WHERE photo.id = '74400000-0000-4000-8000-000000000001'
+      AND photo.review_status = 'approved'
+      AND photo.removed_at IS NULL
+  ),
+  1,
+  'approved photo remains active during a staged replacement'
+);
+
+RESET ROLE;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '74000000-0000-4000-8000-000000000005',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"74000000-0000-4000-8000-000000000005","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(
+  $$SELECT public.admin_review_photo(
+      '74400000-0000-4000-8000-000000000002',
+      'approved'
+    )$$,
+  'admin can approve an active paid member replacement photo'
+);
+RESET ROLE;
+SELECT set_config(
+  'request.jwt.claim.sub',
+  '74000000-0000-4000-8000-000000000001',
+  true
+);
+SELECT set_config('request.jwt.claim.role', 'authenticated', true);
+SELECT set_config(
+  'request.jwt.claims',
+  '{"sub":"74000000-0000-4000-8000-000000000001","role":"authenticated"}',
+  true
+);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  (
+    SELECT pg_catalog.count(*)::integer
+    FROM public.photos AS photo
+    WHERE photo.user_id = '74000000-0000-4000-8000-000000000001'
+      AND photo.removed_at IS NULL
+      AND photo.review_status = 'approved'
+  ),
+  2,
+  'approval makes the replacement visible without removing the existing photo'
+);
+SELECT is(
+  (
+    SELECT photo.is_primary
+    FROM public.photos AS photo
+    WHERE photo.id = '74400000-0000-4000-8000-000000000001'
+  ),
+  true,
+  'replacement approval does not switch the primary photo automatically'
 );
 
 RESET ROLE;
@@ -869,5 +1428,20 @@ SELECT is(
 );
 
 RESET ROLE;
+SELECT is(
+  private.is_active_paid_member('74000000-0000-4000-8000-000000000001'),
+  false,
+  'shared entitlement predicate rejects a fully refunded payment'
+);
+SELECT is(
+  private.is_active_paid_member('74000000-0000-4000-8000-000000000003'),
+  false,
+  'shared entitlement predicate rejects a disputed payment'
+);
+SELECT is(
+  private.is_active_paid_member('74000000-0000-4000-8000-000000000006'),
+  false,
+  'verified Stripe payment without a membership link grants no entitlement'
+);
 SELECT * FROM finish();
 ROLLBACK;

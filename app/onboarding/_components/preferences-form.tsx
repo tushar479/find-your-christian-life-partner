@@ -94,6 +94,24 @@ export default function PreferencesForm({
     setEditedSinceSave(true);
   }
 
+  function chooseAnyAdultAge() {
+    setValues((current) => ({
+      ...current,
+      minimum_age: "18",
+      maximum_age: "100",
+    }));
+    setClientErrors((current) => {
+      const next = { ...current };
+      delete next.minimum_age;
+      delete next.maximum_age;
+      return next;
+    });
+    setEditedFields((current) => [
+      ...new Set([...current, "minimum_age", "maximum_age"]),
+    ]);
+    setEditedSinceSave(true);
+  }
+
   function updateArrayField(
     name:
       | "preferred_country_codes"
@@ -205,7 +223,13 @@ export default function PreferencesForm({
       return;
     }
 
-    const validation = validatePreferencesForm(values);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const requireSubmissionFields = !(
+      submitter instanceof HTMLButtonElement && submitter.value === "exit"
+    );
+    const validation = validatePreferencesForm(values, {
+      requireSubmissionFields,
+    });
     if (!validation.ok) {
       event.preventDefault();
       setClientErrors(validation.errors);
@@ -283,6 +307,7 @@ export default function PreferencesForm({
         <div className="grid gap-5 sm:grid-cols-2">
           <TextField
             error={fieldErrors.minimum_age}
+            hint="Required before continuing. Choose Any adult age to use 18-100."
             label="Minimum age"
             max={100}
             min={18}
@@ -293,6 +318,7 @@ export default function PreferencesForm({
           />
           <TextField
             error={fieldErrors.maximum_age}
+            hint="Required before continuing."
             label="Maximum age"
             max={100}
             min={18}
@@ -302,6 +328,16 @@ export default function PreferencesForm({
             value={values.maximum_age}
           />
         </div>
+        <button
+          aria-pressed={
+            values.minimum_age === "18" && values.maximum_age === "100"
+          }
+          className="min-h-10 rounded-lg border border-[#d6c49e] px-3 py-2 text-sm font-semibold text-[#18314f] hover:bg-[#fbf8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+          onClick={chooseAnyAdultAge}
+          type="button"
+        >
+          Any adult age (18-100)
+        </button>
         {hasOneSidedAgeRange && (
           <p className="text-sm leading-5 text-amber-800" role="status">
             Enter both minimum and maximum age to complete this preference.
@@ -595,6 +631,7 @@ export default function PreferencesForm({
         />
         <TextAreaField
           error={fieldErrors.faith_expectations}
+          hint="Required before continuing."
           label="Faith expectations"
           maxLength={1500}
           name="faith_expectations"

@@ -48,7 +48,13 @@ export default function LocationForm({
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    const validation = validateLocationForm(values);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const requireSubmissionFields = !(
+      submitter instanceof HTMLButtonElement && submitter.value === "exit"
+    );
+    const validation = validateLocationForm(values, {
+      requireSubmissionFields,
+    });
     if (!validation.ok) {
       event.preventDefault();
       setClientErrors(validation.errors);
@@ -93,6 +99,7 @@ export default function LocationForm({
             <SelectField
               autoComplete="country-name"
               error={fieldErrors.country_code}
+              hint="Required before continuing."
               label="Country of residence"
               name="country_code"
               onChange={(value) => updateField("country_code", value)}
@@ -103,6 +110,7 @@ export default function LocationForm({
             <TextField
               autoComplete="address-level1"
               error={fieldErrors.state_province}
+              hint="Required before continuing."
               label="State or province"
               maxLength={100}
               name="state_province"
@@ -112,6 +120,7 @@ export default function LocationForm({
             <TextField
               autoComplete="address-level2"
               error={fieldErrors.city}
+              hint="Required before continuing."
               label="City"
               maxLength={100}
               name="city"
@@ -133,6 +142,7 @@ export default function LocationForm({
           </h3>
           <RadioGroup
             error={fieldErrors.is_of_indian_origin}
+            hint="Required before continuing."
             label="Are you of Indian origin?"
             name="is_of_indian_origin"
             onChange={(value) => updateField("is_of_indian_origin", value)}

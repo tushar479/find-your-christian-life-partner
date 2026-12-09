@@ -58,6 +58,8 @@ const state: {
   } | null;
   documentLookupError: MockError;
   rpcError: MockError;
+  profileStatus: string;
+  memberReviewMessage: string | null;
   lookups: Array<{ table: string; columns: string; filters: Record<string, unknown> }>;
   rpcCalls: Array<{ name: string; args?: Record<string, unknown> }>;
   revalidatedPaths: string[];
@@ -66,6 +68,8 @@ const state: {
   currentDocument: null,
   documentLookupError: null,
   rpcError: null,
+  profileStatus: "draft",
+  memberReviewMessage: null,
   lookups: [],
   rpcCalls: [],
   revalidatedPaths: [],
@@ -163,6 +167,80 @@ installModuleMock("@/app/onboarding/_components/data-message", {
   default: mockedProfileReview,
 });
 
+test("changes-required review loads only the caller's member-facing message", async () => {
+  const readClient = createReadinessSupabase();
+  state.profileStatus = "changes_required";
+  state.memberReviewMessage = "Please update your church information.";
+  state.access = {
+    status: "authenticated",
+    userId: memberId,
+    supabase: readClient.supabase,
+  };
+
+  const { default: ProfileReviewPage } = await reviewPagePromise;
+  const pageElement = ProfileReviewPage();
+  assert.ok(isValidElement(pageElement));
+
+  const pageProps = pageElement.props as { children: ReactNode };
+  const pageContent = pageProps.children;
+  assert.ok(isValidElement(pageContent));
+
+  const renderPageContent = pageContent.type as (
+    props: Record<string, never>,
+  ) => Promise<ReactNode>;
+  const reviewElement = await renderPageContent({});
+  assert.ok(isValidElement(reviewElement));
+  assert.equal(reviewElement.type, mockedProfileReview);
+  assert.equal(
+    (
+      reviewElement.props as {
+        memberReviewMessage: string | null;
+      }
+    ).memberReviewMessage,
+    "Please update your church information.",
+  );
+  assert.deepEqual(readClient.rpcCalls, [
+    "is_current_user_admin",
+    "get_own_profile_review_message",
+  ]);
+});
+
+test("rejected review loads the member-facing decision explanation", async () => {
+  const readClient = createReadinessSupabase();
+  state.profileStatus = "rejected";
+  state.memberReviewMessage = "Contact support if you need more information.";
+  state.access = {
+    status: "authenticated",
+    userId: memberId,
+    supabase: readClient.supabase,
+  };
+
+  const { default: ProfileReviewPage } = await reviewPagePromise;
+  const pageElement = ProfileReviewPage();
+  assert.ok(isValidElement(pageElement));
+  const pageContent = (pageElement.props as { children: ReactNode }).children;
+  assert.ok(isValidElement(pageContent));
+  const renderPageContent = pageContent.type as (
+    props: Record<string, never>,
+  ) => Promise<ReactNode>;
+  const reviewElement = await renderPageContent({});
+
+  assert.ok(isValidElement(reviewElement));
+  assert.equal(reviewElement.type, mockedProfileReview);
+  assert.equal(
+    (
+      reviewElement.props as {
+        memberReviewMessage: string | null;
+      }
+    ).memberReviewMessage,
+    "Contact support if you need more information.",
+  );
+  assert.deepEqual(readClient.rpcCalls, [
+    "is_current_user_admin",
+    "get_own_profile_review_message",
+  ]);
+});
+
 const actionsPromise = import("./actions");
 const reviewPagePromise = import("./page");
 
@@ -174,6 +252,8 @@ function resetState() {
   };
   state.documentLookupError = null;
   state.rpcError = null;
+  state.profileStatus = "draft";
+  state.memberReviewMessage = null;
   state.lookups = [];
   state.rpcCalls = [];
   state.revalidatedPaths = [];
@@ -271,7 +351,10 @@ function createReadinessSupabase() {
         return { data: [{ id: "photo-id", is_primary: true }], error: null };
       case "profiles":
         return {
-          data: { user_id: memberId, profile_status: "draft" },
+          data: {
+            user_id: memberId,
+            profile_status: state.profileStatus,
+          },
           error: null,
         };
       default:
@@ -322,7 +405,12 @@ function createReadinessSupabase() {
       async rpc(name: string) {
         rpcCalls.push(name);
         return {
-          data: name === "is_current_user_admin" ? false : null,
+          data:
+            name === "is_current_user_admin"
+              ? false
+              : name === "get_own_profile_review_message"
+                ? state.memberReviewMessage
+                : null,
           error: null,
         };
       },
@@ -486,6 +574,81 @@ test("submission requirement failures return safe messages", async () => {
   assert.deepEqual(state.rpcCalls, [
     { name: "submit_profile_for_review", args: undefined },
   ]);
+});
+
+test("submission validation errors identify the incomplete section and its route", async () => {
+  const { submitProfileForReviewAction } = await actionsPromise;
+  const cases = [
+    {
+      error: "basic_fields_incomplete",
+      href: "/onboarding/basic",
+      message: /display name.*date of birth.*legal first and last name/,
+    },
+    {
+      error: "minimum_age_not_met",
+      href: "/onboarding/basic",
+      message: /at least 18/,
+    },
+    {
+      error: "location_incomplete",
+      href: "/onboarding/location",
+      message: /country of residence.*state or province.*city.*Yes\/No.*optional/,
+    },
+    {
+      error: "christian_faith_incomplete",
+      href: "/onboarding/faith",
+      message: /identify as Christian.*faith journey/,
+    },
+    {
+      error: "church_information_incomplete",
+      href: "/onboarding/church",
+      message: /church status.*attendance frequency.*ministry involvement/,
+    },
+    {
+      error: "education_and_career_incomplete",
+      href: "/onboarding/education",
+      message: /education level.*employment status.*mother tongue/,
+    },
+    {
+      error: "family_and_lifestyle_incomplete",
+      href: "/onboarding/family",
+      message: /relocation willingness.*smoking.*alcohol use.*children/,
+    },
+    {
+      error: "partner_preferences_incomplete",
+      href: "/onboarding/preferences",
+      message: /both minimum and maximum ages.*Any adult age.*faith expectations/,
+    },
+    {
+      error: "photos_incomplete",
+      href: "/onboarding/photos",
+      message: /1 to 5 active photos.*exactly one primary photo/,
+    },
+    {
+      error: "photos_rejected_require_removal",
+      href: "/onboarding/photos",
+      message: /remove each rejected active photo before resubmitting/i,
+    },
+  ] as const;
+
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    for (const testCase of cases) {
+      state.rpcError = { message: testCase.error, code: "P0001" };
+      const result = await submitProfileForReviewAction(
+        INITIAL_REVIEW_ACTION_STATE,
+        consentForm({}),
+      );
+
+      assert.equal(result.status, "error", testCase.error);
+      assert.equal(result.href, testCase.href, testCase.error);
+      assert.match(result.message, testCase.message, testCase.error);
+      assert.doesNotMatch(result.message, /Complete the required profile information/);
+    }
+  } finally {
+    console.error = originalConsoleError;
+  }
 });
 
 test("submission succeeds idempotently without payment or activation calls", async () => {

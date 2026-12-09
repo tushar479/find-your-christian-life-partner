@@ -2,8 +2,6 @@ import Stripe from "stripe";
 import { getOnboardingAccess } from "@/lib/onboarding/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export const runtime = "nodejs";
-
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_REQUEST_BYTES = 4096;
@@ -61,6 +59,12 @@ function isSameOrigin(request: Request): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function safeDatabaseCode(code: unknown): string {
+  return typeof code === "string" && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/i.test(code)
+    ? code.toUpperCase()
+    : "unknown";
 }
 
 async function parseQuoteId(request: Request): Promise<string | null> {
@@ -267,7 +271,16 @@ export async function POST(request: Request) {
   }
 
   if (accountResult.error || profileResult.error) {
-    console.error("Stripe checkout eligibility lookup failed.");
+    if (accountResult.error) {
+      console.error("Stripe checkout account eligibility lookup failed.", {
+        code: safeDatabaseCode(accountResult.error.code),
+      });
+    }
+    if (profileResult.error) {
+      console.error("Stripe checkout profile eligibility lookup failed.", {
+        code: safeDatabaseCode(profileResult.error.code),
+      });
+    }
     return jsonResponse({ ok: false, code: "unavailable" }, 503);
   }
   if (
@@ -445,6 +458,9 @@ export async function POST(request: Request) {
     session = await stripe.checkout.sessions.create(
       {
         mode: "payment",
+        managed_payments: {
+        enabled: false,
+        },
         client_reference_id: payment.id,
         customer_creation: "always",
         billing_address_collection: "required",
@@ -474,15 +490,27 @@ export async function POST(request: Request) {
           },
         },
         success_url:
-          `${origin}/account?membership=checkout-success&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/account?membership=checkout-cancelled`,
+          `${origin}/membership/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/membership/cancel`,
       },
       { idempotencyKey: applicationIdempotencyKey },
     );
-  } catch {
-    console.error("Stripe Checkout session creation failed.");
-    return jsonResponse({ ok: false, code: "checkout_unavailable" }, 502);
+  }  catch (error) {
+  if (error instanceof Stripe.errors.StripeError) {
+    console.error("Stripe Checkout session creation failed.", {
+      type: error.type,
+      code: error.code ?? null,
+      param: error.param ?? null,
+      requestId: error.requestId ?? null,
+    });
+  } else {
+    console.error("Stripe Checkout session creation failed.", {
+      type: "unexpected_error",
+    });
   }
+
+  return jsonResponse({ ok: false, code: "checkout_unavailable" }, 502);
+}
 
   let updateResult;
   try {

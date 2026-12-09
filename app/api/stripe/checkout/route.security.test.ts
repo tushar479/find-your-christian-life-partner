@@ -24,7 +24,9 @@ const state = {
     string,
     unknown
   >,
+  accountError: null as { code: string; message: string } | null,
   profile: { profile_status: "approved" } as Record<string, unknown>,
+  profileError: null as { code: string; message: string } | null,
   quote: {} as Record<string, unknown> | null,
   quoteError: false,
   quoteCalls: 0,
@@ -78,7 +80,9 @@ function resetState() {
   };
   state.authCalls = 0;
   state.account = { role: "member", account_status: "pending" };
+  state.accountError = null;
   state.profile = { profile_status: "approved" };
+  state.profileError = null;
   state.quote = freshQuote();
   state.quoteError = false;
   state.quoteCalls = 0;
@@ -101,10 +105,10 @@ function paymentQuery(table: string) {
 
   const result = () => {
     if (table === "users") {
-      return { data: state.account, error: null };
+      return { data: state.account, error: state.accountError };
     }
     if (table === "profiles") {
-      return { data: state.profile, error: null };
+      return { data: state.profile, error: state.profileError };
     }
 
     if (action === "insert") {
@@ -298,6 +302,42 @@ test("checkout requires a pending member with an approved profile", async () => 
   assert.equal(state.paymentInsertCalls, 0);
 });
 
+test("eligibility lookup failures identify the failing query without logging database messages", async () => {
+  const { POST } = await routePromise;
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    state.logs.push(JSON.stringify(args));
+  };
+
+  try {
+    resetState();
+    state.accountError = {
+      code: "42501",
+      message: `${secretMarker}: users.role permission denied`,
+    };
+    const accountFailure = await POST(request());
+    assert.equal(accountFailure.status, 503);
+    assert.match(state.logs.join(" "), /account eligibility lookup failed/);
+    assert.match(state.logs.join(" "), /42501/);
+    assert.doesNotMatch(state.logs.join(" "), new RegExp(secretMarker));
+    assert.equal(state.quoteCalls, 0);
+
+    resetState();
+    state.profileError = {
+      code: "42501",
+      message: `${secretMarker}: profiles permission denied`,
+    };
+    const profileFailure = await POST(request());
+    assert.equal(profileFailure.status, 503);
+    assert.match(state.logs.join(" "), /profile eligibility lookup failed/);
+    assert.match(state.logs.join(" "), /42501/);
+    assert.doesNotMatch(state.logs.join(" "), new RegExp(secretMarker));
+    assert.equal(state.quoteCalls, 0);
+  } finally {
+    console.error = originalError;
+  }
+});
+
 test("checkout accepts only a quote identifier and validates the owned quote", async () => {
   const { POST } = await routePromise;
   resetState();
@@ -324,6 +364,16 @@ test("checkout accepts only a quote identifier and validates the owned quote", a
   const ineligibleCountry = await POST(request());
   assert.equal(ineligibleCountry.status, 422);
   assert.equal(state.paymentInsertCalls, 0);
+
+  resetState();
+  state.quote = freshQuote({
+    country_code: "ZZZ",
+    pricing_region: "ZZZ",
+    currency: "USD",
+  });
+  const invalidCountry = await POST(request());
+  assert.equal(invalidCountry.status, 422);
+  assert.equal(state.paymentInsertCalls, 0);
 });
 
 test("checkout uses the stored quote and creates one idempotent payment attempt", async () => {
@@ -345,11 +395,21 @@ test("checkout uses the stored quote and creates one idempotent payment attempt"
 
   const stripeParams = state.stripeCreateCalls[0].params as {
     billing_address_collection: string;
+    success_url: string;
+    cancel_url: string;
     line_items: Array<{
       price_data: { unit_amount: number; currency: string };
     }>;
   };
   assert.equal(stripeParams.billing_address_collection, "required");
+  assert.equal(
+    stripeParams.success_url,
+    "https://app.example.test/membership/success?session_id={CHECKOUT_SESSION_ID}",
+  );
+  assert.equal(
+    stripeParams.cancel_url,
+    "https://app.example.test/membership/cancel",
+  );
   assert.equal(stripeParams.line_items[0].price_data.unit_amount, 12900);
   assert.equal(stripeParams.line_items[0].price_data.currency, "cad");
 

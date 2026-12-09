@@ -168,6 +168,9 @@ function actionMessage(
   if (result.code === "photo_not_found") {
     return "This photo is no longer active. Refresh the page and try again.";
   }
+  if (result.code === "active_member_requires_approved_photo") {
+    return "At least one approved photo must remain on your profile.";
+  }
   if (result.code === "unauthenticated" || result.code === "email_unconfirmed") {
     return "Your session needs attention. Sign in again to continue.";
   }
@@ -179,10 +182,12 @@ function actionMessage(
 
 export default function PhotoManagementClient({
   canEdit,
+  isActiveMember,
   photos,
   readOnlyMessage,
 }: {
   canEdit: boolean;
+  isActiveMember: boolean;
   photos: PhotoManagementPhoto[];
   readOnlyMessage: string | null;
 }) {
@@ -203,6 +208,9 @@ export default function PhotoManagementClient({
     photos.length,
   );
   const collectionState = photoCollectionState(photos.length);
+  const approvedPhotoCount = photos.filter(
+    (photo) => photo.review_status === "approved",
+  ).length;
 
   async function submitUpload() {
     if (uploadInFlight.current) {
@@ -352,6 +360,13 @@ export default function PhotoManagementClient({
             {readOnlyMessage}
           </p>
         )}
+        {isActiveMember && (
+          <p className="mt-4 rounded-xl border border-[#e8e4dc] bg-[#fbf8f0] p-4 text-sm leading-6 text-[#18314f]">
+            Your approved photos remain active while a new photo is pending
+            review. You can only make an approved photo primary, and at least
+            one approved photo must remain on your profile.
+          </p>
+        )}
       </header>
 
       {canEdit && (
@@ -363,11 +378,11 @@ export default function PhotoManagementClient({
             className="text-lg font-semibold text-[#18314f]"
             id="upload-photo-heading"
           >
-            Add a photo
+            {isActiveMember ? "Add a replacement photo" : "Add a photo"}
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Choose one JPEG, PNG, or WebP image up to 10 MB. Uploads are private
-            until reviewed.
+            Choose one JPEG, PNG, or WebP image up to 10 MB. New uploads remain
+            private until reviewed.
           </p>
           {isAtPhotoLimit ? (
             <p className="mt-4 rounded-lg border border-[#e8e4dc] bg-[#faf9f7] p-3 text-sm text-slate-700">
@@ -503,7 +518,9 @@ export default function PhotoManagementClient({
                   </div>
                   {canEdit && (
                     <div className="flex flex-wrap gap-2 pt-1">
-                      {!photo.is_primary && (
+                      {!photo.is_primary &&
+                        (!isActiveMember ||
+                          photo.review_status === "approved") && (
                         <button
                           className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d2c7] px-4 py-2 font-semibold text-[#18314f] hover:bg-[#fbf8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f] disabled:cursor-not-allowed disabled:opacity-60"
                           disabled={activeAction !== null}
@@ -517,14 +534,18 @@ export default function PhotoManagementClient({
                             : "Set as primary"}
                         </button>
                       )}
-                      <button
-                        className="inline-flex min-h-11 items-center rounded-lg border border-[#b45a50] px-4 py-2 font-semibold text-[#8b3028] hover:bg-[#fff7f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f] disabled:cursor-not-allowed disabled:opacity-60"
-                        disabled={activeAction !== null}
-                        onClick={() => void runPhotoAction(photo.id, "remove")}
-                        type="button"
-                      >
-                        Remove photo
-                      </button>
+                      {(!isActiveMember ||
+                        photo.review_status !== "approved" ||
+                        approvedPhotoCount > 1) && (
+                        <button
+                          className="inline-flex min-h-11 items-center rounded-lg border border-[#b45a50] px-4 py-2 font-semibold text-[#8b3028] hover:bg-[#fff7f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f] disabled:cursor-not-allowed disabled:opacity-60"
+                          disabled={activeAction !== null}
+                          onClick={() => void runPhotoAction(photo.id, "remove")}
+                          type="button"
+                        >
+                          Remove photo
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import {
   acceptCurrentConsentAction,
@@ -256,6 +257,14 @@ export default function ReviewControls({
             >
               {submissionState.message}
             </p>
+          )}
+          {submissionState.href && (
+            <Link
+              className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#18314f] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f]"
+              href={submissionState.href}
+            >
+              Update the required information
+            </Link>
           )}
         </section>
       )}
