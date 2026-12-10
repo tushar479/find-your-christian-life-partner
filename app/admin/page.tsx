@@ -7,7 +7,7 @@ import { getAdminAccess } from "@/lib/admin/access";
 import AdminHeader from "./_components/admin-header";
 
 type AdminPageProps = {
-  searchParams: Promise<{ signOut?: string | string[] }>;
+  searchParams: Promise<{ signOut?: string | string[]; access?: string | string[] }>;
 };
 
 export default function AdminPage({ searchParams }: AdminPageProps) {
@@ -48,6 +48,7 @@ async function AdminPageContent({ searchParams }: AdminPageProps) {
   }
 
   const signOutFailed = (await searchParams).signOut === "failed";
+  const accessUnavailable = (await searchParams).access === "unavailable";
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-6">
@@ -60,6 +61,14 @@ async function AdminPageContent({ searchParams }: AdminPageProps) {
           Sign out could not be completed. Please try again.
         </p>
       )}
+      {accessUnavailable && (
+        <p
+          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+          role="alert"
+        >
+          Administrator access could not be verified. Refresh the page to try again.
+        </p>
+      )}
       <header className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm">
         <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[#8a6a2f]">
           Administrator
@@ -68,11 +77,59 @@ async function AdminPageContent({ searchParams }: AdminPageProps) {
           Admin Panel
         </h1>
         <p className="mt-2 text-sm leading-6 text-slate-700">
-          Manage profile reviews, membership pricing, and member safety reports.
+          Manage administrator access, members, payments, integrations, reviews,
+          pricing, and reports.
         </p>
       </header>
 
-      <nav aria-label="Administrator sections" className="grid gap-4 sm:grid-cols-3">
+      <nav aria-label="Administrator sections" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Link
+          className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
+          href="/admin/users"
+        >
+          <h2 className="text-lg font-semibold text-[#18314f]">
+            Administrator access
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Search administrators, invitations, and access history.
+          </p>
+        </Link>
+        <Link
+          className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
+          href="/admin/members"
+        >
+          <h2 className="text-lg font-semibold text-[#18314f]">Members</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Search member account, profile, and membership status.
+          </p>
+        </Link>
+        <Link
+          className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
+          href="/admin/payments"
+        >
+          <h2 className="text-lg font-semibold text-[#18314f]">Payments</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Review payment records and country mismatches.
+          </p>
+        </Link>
+        <Link
+          className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
+          href="/admin/settings/integrations"
+        >
+          <h2 className="text-lg font-semibold text-[#18314f]">Integrations</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            View non-sensitive provider configuration status.
+          </p>
+        </Link>
+        <Link
+          className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
+          href="/admin/settings/notifications"
+        >
+          <h2 className="text-lg font-semibold text-[#18314f]">Notifications</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Review supported in-app events and delivery limitations.
+          </p>
+        </Link>
         <Link
           className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm hover:border-[#18314f]"
           href="/admin/review"
