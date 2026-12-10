@@ -12,6 +12,7 @@ import {
 } from "@/lib/member/interactions";
 import MemberShell from "@/app/account/_components/member-shell";
 import DiscoveryAccessMessage from "@/app/account/_components/discovery-access-message";
+import { OpenConversationForm } from "@/app/account/communications/_components/forms";
 import InteractionActionForm from "./interaction-action-form";
 import {
   acceptMemberInterestAction,
@@ -33,7 +34,7 @@ const VIEW_DETAILS: Record<ListView, { title: string; description: string }> = {
   },
   connections: {
     title: "Accepted Connections",
-    description: "These members mutually accepted an interest. Messaging and contact sharing are not available.",
+    description: "These members mutually accepted an interest. You can message them while both members remain eligible.",
   },
   blocked: {
     title: "Blocked Members",
@@ -88,6 +89,9 @@ function InterestEntry({
             profileId={entry.profileId}
           />
         </div>
+      )}
+      {view === "connections" && entry.status === "accepted" && (
+        <OpenConversationForm profileId={entry.profileId} />
       )}
     </li>
   );

@@ -110,6 +110,9 @@ function revalidateInteractionPages() {
   revalidatePath("/account/interests/received");
   revalidatePath("/account/connections");
   revalidatePath("/account/blocked");
+  revalidatePath("/account/messages");
+  revalidatePath("/account/contact-sharing");
+  revalidatePath("/account/notifications");
   revalidatePath("/account/discover");
   revalidatePath("/account/discover/[profileId]", "page");
 }

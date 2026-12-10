@@ -13,12 +13,15 @@ const activeLinks = [
   { href: "/account/interests/sent", label: "Interests Sent" },
   { href: "/account/interests/received", label: "Interests Received" },
   { href: "/account/connections", label: "Accepted Connections" },
+  { href: "/account/messages", label: "Messages" },
+  { href: "/account/contact-sharing", label: "Contact Sharing" },
+  { href: "/account/notifications", label: "Notifications" },
   { href: "/account/blocked", label: "Blocked Members" },
   { href: "/account/membership", label: "Membership" },
   { href: "/account/settings", label: "Settings" },
 ];
 
-const futureLinks = ["Favorites", "Messages", "Notifications"];
+const futureLinks = ["Favorites"];
 
 type MemberShellProps = {
   title: string;
