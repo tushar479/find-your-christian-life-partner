@@ -4,6 +4,10 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import OnboardingDataMessage from "@/app/onboarding/_components/data-message";
 import { getAdminAccess } from "@/lib/admin/access";
+import {
+  AdminAnalyticsDashboard,
+  AdminAnalyticsLoading,
+} from "./_components/admin-analytics";
 import AdminHeader from "./_components/admin-header";
 
 type AdminPageProps = {
@@ -81,6 +85,10 @@ async function AdminPageContent({ searchParams }: AdminPageProps) {
           pricing, and reports.
         </p>
       </header>
+
+      <Suspense fallback={<AdminAnalyticsLoading />}>
+        <AdminAnalyticsDashboard supabase={access.supabase} />
+      </Suspense>
 
       <nav aria-label="Administrator sections" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Link
