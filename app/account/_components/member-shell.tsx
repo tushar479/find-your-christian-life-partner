@@ -21,8 +21,6 @@ const activeLinks = [
   { href: "/account/settings", label: "Settings" },
 ];
 
-const futureLinks = ["Favorites"];
-
 type MemberShellProps = {
   title: string;
   description?: string;
@@ -56,17 +54,6 @@ export default function MemberShell({
                   >
                     {label}
                   </Link>
-                </li>
-              ))}
-              {futureLinks.map((label) => (
-                <li key={label}>
-                  <span
-                    aria-disabled="true"
-                    className="flex min-h-11 items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-500"
-                  >
-                    {label}
-                    <span className="ml-2 text-xs">Coming soon</span>
-                  </span>
                 </li>
               ))}
             </ul>
