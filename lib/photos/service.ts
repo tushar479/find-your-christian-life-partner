@@ -30,6 +30,11 @@ export interface PhotoUploadRpc {
     failureCode: "processing_failed",
   ): PromiseLike<PhotoRpcResult>;
   finalize(operationId: string): PromiseLike<PhotoRpcResult>;
+  setFraming?(
+    photoId: string,
+    framingStatus: "likely_full_body" | "likely_cropped" | "uncertain" | "no_person",
+    manualReviewRequested: boolean,
+  ): PromiseLike<PhotoRpcResult>;
 }
 
 export interface PhotoUploadServiceDependencies {
@@ -269,6 +274,7 @@ export function createPhotoUploadService(
 ) {
   async function finalize(
     operationId: string,
+    source?: PhotoSource,
   ): Promise<PhotoUploadResult> {
     const result = await callRpc(
       () => dependencies.rpc.finalize(operationId),
@@ -292,11 +298,29 @@ export function createPhotoUploadService(
       return { ok: false, code: "unavailable" };
     }
 
+    if (source?.framingStatus && dependencies.rpc.setFraming) {
+      const setFraming = dependencies.rpc.setFraming;
+      const framingResult = await callRpc(
+        () =>
+          setFraming(
+            photo.id,
+            source.framingStatus!,
+            source.manualReviewRequested === true,
+          ),
+        dependencies.logFailure,
+        "photo_framing_metadata",
+      );
+      if (!framingResult || rpcError(framingResult)) {
+        dependencies.logFailure("photo_framing_metadata");
+      }
+    }
+
     return { ok: true, code: "uploaded", photo };
   }
 
   async function reconcileAndFinalize(
     operationId: string,
+    source?: PhotoSource,
   ): Promise<PhotoUploadResult | null> {
     const result = await callRpc(
       () => dependencies.rpc.reconcile(operationId),
@@ -309,7 +333,7 @@ export function createPhotoUploadService(
 
     const error = rpcError(result);
     if (!error) {
-      return finalize(operationId);
+      return finalize(operationId, source);
     }
     if (isReconciliationPending(error)) {
       return { ok: true, code: "processing" };
@@ -351,7 +375,7 @@ export function createPhotoUploadService(
         return { ok: true, code: "processing" };
       }
       if (claimError === "photo_upload_storage_object_exists") {
-        const reconciled = await reconcileAndFinalize(operation.operationId);
+        const reconciled = await reconcileAndFinalize(operation.operationId, source);
         return reconciled ?? { ok: true, code: "processing" };
       }
       if (claimError === "photo_upload_operation_expired") {
@@ -411,7 +435,7 @@ export function createPhotoUploadService(
     const beginError = rpcError(beginResult);
     if (beginError) {
       if (beginError === "photo_upload_storage_object_exists") {
-        const reconciled = await reconcileAndFinalize(operation.operationId);
+        const reconciled = await reconcileAndFinalize(operation.operationId, source);
         return reconciled ?? { ok: true, code: "processing" };
       }
       if (
@@ -467,7 +491,7 @@ export function createPhotoUploadService(
       return { ok: true, code: "processing" };
     }
 
-    return finalize(operation.operationId);
+    return finalize(operation.operationId, source);
   }
 
   async function upload(
@@ -512,7 +536,7 @@ export function createPhotoUploadService(
       }
 
       if (reservation.status === "completed" || reservation.status === "confirmed") {
-        return finalize(reservation.operationId);
+        return finalize(reservation.operationId, source);
       }
 
       if (
@@ -532,7 +556,7 @@ export function createPhotoUploadService(
       }
 
       if (reservation.status === "uploading") {
-        const reconciled = await reconcileAndFinalize(reservation.operationId);
+        const reconciled = await reconcileAndFinalize(reservation.operationId, source);
         if (reconciled) {
           return reconciled;
         }

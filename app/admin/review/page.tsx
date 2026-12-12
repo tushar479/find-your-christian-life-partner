@@ -40,6 +40,8 @@ type PhotoRow = {
   is_primary: boolean;
   review_status: string;
   rejection_reason_to_member: string | null;
+  framing_status?: string;
+  manual_review_requested?: boolean;
 };
 
 function isProfileRow(value: unknown): value is ProfileRow {
@@ -69,7 +71,11 @@ function isPhotoRow(value: unknown): value is PhotoRow {
     typeof row.is_primary === "boolean" &&
     typeof row.review_status === "string" &&
     (typeof row.rejection_reason_to_member === "string" ||
-      row.rejection_reason_to_member === null)
+      row.rejection_reason_to_member === null) &&
+    (typeof row.framing_status === "string" ||
+      row.framing_status === undefined) &&
+    (typeof row.manual_review_requested === "boolean" ||
+      row.manual_review_requested === undefined)
   );
 }
 
@@ -103,7 +109,7 @@ async function loadAdminReviewQueue(
     supabase
       .from("photos")
       .select(
-        "id,user_id,storage_path,display_order,is_primary,review_status,rejection_reason_to_member",
+        "id,user_id,storage_path,display_order,is_primary,review_status,rejection_reason_to_member,framing_status,manual_review_requested",
       )
       .eq("review_status", "pending")
       .is("removed_at", null)
@@ -170,7 +176,7 @@ async function loadAdminReviewQueue(
     ? await supabase
         .from("photos")
         .select(
-          "id,user_id,storage_path,display_order,is_primary,review_status,rejection_reason_to_member",
+          "id,user_id,storage_path,display_order,is_primary,review_status,rejection_reason_to_member,framing_status,manual_review_requested",
         )
         .in(
           "user_id",
@@ -214,6 +220,8 @@ async function loadAdminReviewQueue(
         reviewStatus: photo.review_status,
         rejectionReason: photo.rejection_reason_to_member,
         previewUrl: null,
+        framingStatus: photo.framing_status,
+        manualReviewRequested: photo.manual_review_requested,
       };
     }
     photoIds.add(photo.id);
@@ -226,6 +234,8 @@ async function loadAdminReviewQueue(
         reviewStatus: photo.review_status,
         rejectionReason: photo.rejection_reason_to_member,
         previewUrl: null,
+        framingStatus: photo.framing_status,
+        manualReviewRequested: photo.manual_review_requested,
       };
     }
     const preview = await storage.createSignedPreview(expectedPath);
@@ -241,6 +251,8 @@ async function loadAdminReviewQueue(
       reviewStatus: photo.review_status,
       rejectionReason: photo.rejection_reason_to_member,
       previewUrl: preview.ok ? preview.signedUrl : null,
+      framingStatus: photo.framing_status,
+      manualReviewRequested: photo.manual_review_requested,
     };
   };
 

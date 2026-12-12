@@ -40,6 +40,8 @@ interface HarnessOptions {
   uploadResult?: { ok: true } | { ok: false; category: "unavailable" };
   processingError?: Error;
   slotAvailable?: boolean;
+  isPrimary?: boolean;
+  displayOrder?: number;
 }
 
 function createHarness(options: HarnessOptions = {}) {
@@ -100,13 +102,19 @@ function createHarness(options: HarnessOptions = {}) {
         result([
           {
             photo_id: photoId,
-            display_order: 1,
-            is_primary: true,
+            display_order: options.displayOrder ?? 1,
+            is_primary: options.isPrimary ?? true,
             review_status: "pending",
             operation_status: "completed",
           },
         ])
       );
+    },
+    async setFraming(id, framingStatus, manualReviewRequested) {
+      calls.push(
+        `setFraming:${id}:${framingStatus}:${manualReviewRequested}`,
+      );
+      return result(null);
     },
   };
 
@@ -176,6 +184,43 @@ test("upload flow claims, processes, hands off, uploads once, confirms, and fina
       `confirm:${operationId}`,
       `finalize:${operationId}`,
     ],
+  );
+});
+
+test("replacement photo remains pending and records manual review without approval", async () => {
+  const harness = createHarness({
+    isPrimary: false,
+    displayOrder: 2,
+  });
+  const response = await harness.service.upload(
+    authenticatedAccess,
+    idempotencyKey,
+    {
+      buffer: Buffer.from("replacement"),
+      framingStatus: "uncertain",
+      manualReviewRequested: true,
+    },
+  );
+
+  assert.deepEqual(response, {
+    ok: true,
+    code: "uploaded",
+    photo: {
+      id: photoId,
+      displayOrder: 2,
+      isPrimary: false,
+      reviewStatus: "pending",
+    },
+  });
+  assert.equal(
+    harness.calls.includes(
+      `setFraming:${photoId}:uncertain:true`,
+    ),
+    true,
+  );
+  assert.equal(
+    harness.calls.some((call) => call.startsWith("admin_review_photo:")),
+    false,
   );
 });
 

@@ -9,6 +9,7 @@ import {
   setPrimaryPhotoAction,
   type PhotoActionResult,
 } from "../actions";
+import type { PhotoFramingStatus } from "@/lib/photos/framing";
 
 export type PhotoManagementPhoto = {
   id: string;
@@ -197,12 +198,19 @@ export default function PhotoManagementClient({
     "idle" | "uploading" | "pending"
   >("idle");
   const [uploadMessage, setUploadMessage] = useState("");
+  const [framingStatus, setFramingStatus] =
+    useState<PhotoFramingStatus | "analyzing" | null>(null);
+  const [manualReviewRequested, setManualReviewRequested] = useState(false);
+  const [selectedPreviewUrl, setSelectedPreviewUrl] = useState<string | null>(
+    null,
+  );
   const [actionMessageText, setActionMessageText] = useState("");
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
   const uploadInFlight = useRef(false);
   const actionInFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const selectedPreviewUrlRef = useRef<string | null>(null);
   const { photoLimitReached: isAtPhotoLimit } = photoManagementCapabilities(
     canEdit,
     photos.length,
@@ -211,6 +219,31 @@ export default function PhotoManagementClient({
   const approvedPhotoCount = photos.filter(
     (photo) => photo.review_status === "approved",
   ).length;
+  const isFirstPhoto = !isActiveMember && photos.length === 0;
+
+  useEffect(() => {
+    return () => {
+      if (selectedPreviewUrlRef.current) {
+        URL.revokeObjectURL(selectedPreviewUrlRef.current);
+      }
+    };
+  }, []);
+
+  function framingFeedback(status: PhotoFramingStatus | "analyzing"): string {
+    if (status === "analyzing") {
+      return "Analyzing the photo framing...";
+    }
+    if (status === "likely_full_body") {
+      return "Your full-body photo is ready for review.";
+    }
+    if (status === "likely_cropped") {
+      return "Please upload a photograph showing you from head to toe.";
+    }
+    if (status === "uncertain") {
+      return "We couldn't automatically verify your photograph. You can submit it for manual review.";
+    }
+    return "We couldn't clearly identify a person in this photograph. Please try another photo or request manual review.";
+  }
 
   async function submitUpload() {
     if (uploadInFlight.current) {
@@ -228,6 +261,24 @@ export default function PhotoManagementClient({
     }
     if (isAtPhotoLimit && uploadPhase !== "pending") {
       setUploadMessage("You already have the maximum of five active photos.");
+      return;
+    }
+    if (
+      isFirstPhoto &&
+      (framingStatus === "analyzing" ||
+        framingStatus === null ||
+        ((framingStatus === "likely_cropped" ||
+          framingStatus === "uncertain" ||
+          framingStatus === "no_person") &&
+          !manualReviewRequested))
+    ) {
+      setUploadMessage(
+        framingStatus === "analyzing"
+          ? "Wait for the photo framing analysis to finish."
+          : framingStatus === "likely_cropped"
+            ? "Please upload a photograph showing you from head to toe, or request manual review."
+            : "Analyze this photo first or request manual review.",
+      );
       return;
     }
 
@@ -249,6 +300,21 @@ export default function PhotoManagementClient({
     try {
       const body = new FormData();
       body.append("photo", file);
+      if (isFirstPhoto) {
+        body.append(
+          "framing_status",
+          framingStatus === "likely_full_body" ||
+            framingStatus === "likely_cropped" ||
+            framingStatus === "uncertain" ||
+            framingStatus === "no_person"
+            ? framingStatus
+            : "uncertain",
+        );
+        body.append(
+          "manual_review_requested",
+          manualReviewRequested ? "true" : "false",
+        );
+      }
       const response = await fetch("/api/photos", {
         method: "POST",
         body,
@@ -277,6 +343,13 @@ export default function PhotoManagementClient({
       if (feedback.kind === "success") {
         idempotencyKey.current = null;
         setSelectedFile(null);
+        setFramingStatus(null);
+        setManualReviewRequested(false);
+        if (selectedPreviewUrlRef.current) {
+          URL.revokeObjectURL(selectedPreviewUrlRef.current);
+          selectedPreviewUrlRef.current = null;
+        }
+        setSelectedPreviewUrl(null);
         if (fileInput.current) {
           fileInput.current.value = "";
         }
@@ -378,11 +451,16 @@ export default function PhotoManagementClient({
             className="text-lg font-semibold text-[#18314f]"
             id="upload-photo-heading"
           >
-            {isActiveMember ? "Add a replacement photo" : "Add a photo"}
+            {isFirstPhoto
+              ? "Full-Body Photograph (Required)"
+              : isActiveMember
+                ? "Add a replacement photo"
+                : "Add a photo"}
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            Choose one JPEG, PNG, or WebP image up to 10 MB. New uploads remain
-            private until reviewed.
+            {isFirstPhoto
+              ? "Upload a clear, recent photograph showing you from head to toe."
+              : "Choose one JPEG, PNG, or WebP image up to 10 MB. New uploads remain private until reviewed."}
           </p>
           {isAtPhotoLimit ? (
             <p className="mt-4 rounded-lg border border-[#e8e4dc] bg-[#faf9f7] p-3 text-sm text-slate-700">
@@ -406,15 +484,45 @@ export default function PhotoManagementClient({
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0] ?? null;
                   setSelectedFile(file);
+                  if (selectedPreviewUrlRef.current) {
+                    URL.revokeObjectURL(selectedPreviewUrlRef.current);
+                    selectedPreviewUrlRef.current = null;
+                  }
+                  if (file) {
+                    selectedPreviewUrlRef.current = URL.createObjectURL(file);
+                    setSelectedPreviewUrl(selectedPreviewUrlRef.current);
+                  } else {
+                    setSelectedPreviewUrl(null);
+                  }
+                  setManualReviewRequested(false);
+                  setFramingStatus(file && isFirstPhoto ? "analyzing" : null);
                   if (uploadPhase !== "pending") {
                     idempotencyKey.current = null;
                   }
                   setUploadMessage(
                     file
                       ? validatePhotoFile(file) ??
-                          "Ready when you are. Select Upload Photo to continue."
+                          (isFirstPhoto
+                            ? "Analyzing the photo framing..."
+                            : "Ready when you are. Select Upload Photo to continue.")
                       : "",
                   );
+                  if (file && isFirstPhoto && !validatePhotoFile(file)) {
+                    void import("@/lib/photos/browser-framing")
+                      .then(({ analyzePhotoFraming }) =>
+                        analyzePhotoFraming(file),
+                      )
+                      .then((status) => {
+                        setFramingStatus(status);
+                        setUploadMessage(framingFeedback(status));
+                      })
+                      .catch(() => {
+                        setFramingStatus("uncertain");
+                        setUploadMessage(
+                          "We couldn't automatically verify your photograph. You can submit it for manual review.",
+                        );
+                      });
+                  }
                 }}
                 ref={fileInput}
                 type="file"
@@ -424,20 +532,51 @@ export default function PhotoManagementClient({
                 screenshots, and heavy filters.
               </p>
               {selectedFile && (
-                <dl className="mt-3 grid gap-1 text-sm text-slate-700 sm:grid-cols-3">
-                  <div>
-                    <dt className="font-semibold">Filename</dt>
-                    <dd className="break-all">{selectedFile.name}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-semibold">File type</dt>
-                    <dd>{selectedFile.type || "Unknown"}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-semibold">File size</dt>
-                    <dd>{(selectedFile.size / 1_000_000).toFixed(2)} MB</dd>
-                  </div>
-                </dl>
+                <>
+                  {selectedPreviewUrl && (
+                    <div className="relative mt-3 aspect-[4/5] max-h-96 max-w-sm overflow-hidden rounded-xl border border-[#e8e4dc] bg-[#f1eee7]">
+                      {/* The browser-created URL is an ephemeral local preview. */}
+                      <Image
+                        alt="Selected profile photo preview"
+                        className="object-contain"
+                        fill
+                        sizes="(max-width: 640px) 100vw, 384px"
+                        src={selectedPreviewUrl}
+                        unoptimized
+                      />
+                    </div>
+                  )}
+                  <dl className="mt-3 grid gap-1 text-sm text-slate-700 sm:grid-cols-3">
+                    <div>
+                      <dt className="font-semibold">Filename</dt>
+                      <dd className="break-all">{selectedFile.name}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold">File type</dt>
+                      <dd>{selectedFile.type || "Unknown"}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold">File size</dt>
+                      <dd>{(selectedFile.size / 1_000_000).toFixed(2)} MB</dd>
+                    </div>
+                  </dl>
+                </>
+              )}
+              {isFirstPhoto && framingStatus && framingStatus !== "likely_full_body" && (
+                <label className="mt-4 flex min-h-11 items-start gap-3 rounded-lg border border-[#e8e4dc] p-3 text-sm leading-6 text-slate-700">
+                  <input
+                    checked={manualReviewRequested}
+                    className="mt-1 size-4"
+                    disabled={uploadPhase !== "idle"}
+                    onChange={(event) =>
+                      setManualReviewRequested(event.currentTarget.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    Request manual review instead of repeating this photo
+                  </span>
+                </label>
               )}
               <button
                 className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-[#18314f] px-5 py-2.5 font-semibold text-white hover:bg-[#10253e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18314f] disabled:cursor-not-allowed disabled:opacity-60"
@@ -453,7 +592,9 @@ export default function PhotoManagementClient({
                   ? "Uploading..."
                   : uploadPhase === "pending"
                     ? "Check upload status"
-                    : "Upload Photo"}
+                    : isFirstPhoto
+                      ? "Upload Full-Body Photo"
+                      : "Upload Photo"}
               </button>
               <p aria-live="polite" className="mt-3 min-h-6 text-sm text-[#18314f]" role="status">
                 {uploadMessage}

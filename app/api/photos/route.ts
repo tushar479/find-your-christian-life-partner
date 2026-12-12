@@ -177,6 +177,13 @@ export async function POST(request: Request) {
             p_operation_id: operationId,
           });
         },
+        setFraming(photoId, framingStatus, manualReviewRequested) {
+          return access.supabase.rpc("set_own_photo_framing", {
+            p_photo_id: photoId,
+            p_framing_status: framingStatus,
+            p_manual_review_requested: manualReviewRequested,
+          });
+        },
       },
       uploadStorageObject: storage.upload,
       processPhoto: processProfilePhoto,

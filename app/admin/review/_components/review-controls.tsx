@@ -12,6 +12,7 @@ import {
   type AdminProfileDetails,
   type AdminReviewPhoto,
   type ApprovedMemberPhotoReview,
+  photoFramingReviewLabel,
 } from "../review-state";
 import { formatSubmittedAt } from "./submitted-at";
 
@@ -194,6 +195,21 @@ function PhotoCard({
           <p className="text-sm text-slate-700">
             Status: {photo.reviewStatus}
           </p>
+          {(photo.isPrimary || photo.manualReviewRequested) && (
+            <div className="rounded-lg border border-[#e8e4dc] bg-[#faf9f7] p-3">
+              <p className="text-sm font-medium text-slate-700">
+                Automated framing check (advisory):{" "}
+                {photoFramingReviewLabel(
+                  photo.framingStatus,
+                  photo.manualReviewRequested,
+                )}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-slate-600">
+                This check does not verify identity or authenticity. Review the
+                photograph itself; administrator approval is still required.
+              </p>
+            </div>
+          )}
           {photo.reviewStatus === "pending" ? (
             <div className="grid gap-4 md:grid-cols-2">
               <PhotoDecisionForm decision="approved" photo={photo} />

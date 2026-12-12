@@ -64,7 +64,7 @@ async function loadReviewSubmissionData(
         .maybeSingle(),
       supabase
         .from("photos")
-        .select("id,is_primary")
+        .select("id,is_primary,framing_status,manual_review_requested")
         .eq("user_id", userId)
         .is("removed_at", null),
       supabase
@@ -172,6 +172,13 @@ async function loadReviewSubmissionData(
     phoneVerified,
     activePhotoCount: photos.length,
     primaryPhotoCount: photos.filter((photo) => photo.is_primary).length,
+    primaryPhotoFramingReady: photos
+      .filter((photo) => photo.is_primary)
+      .some(
+        (photo) =>
+          photo.framing_status === "likely_full_body" ||
+          photo.manual_review_requested === true,
+      ),
     currentDocuments: documents,
     acceptedDocumentIds,
     role: adminCheckResult.data ? "admin" : "member",

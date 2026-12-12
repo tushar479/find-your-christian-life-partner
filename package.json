@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "test:phone-normalization": "tsx --test lib/phone/normalization.test.ts",
+    "test:photo-framing": "tsx --test lib/photos/framing.test.ts",
     "test:photo-processing": "node --conditions=react-server --import tsx --test lib/photos/processing.test.ts",
     "test:photo-api": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test lib/photos/multipart.test.ts lib/photos/service.test.ts lib/photos/storage.test.ts lib/photos/cleanup.test.ts lib/photos/routes.security.test.ts"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@stripe/stripe-js": "^10.5.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",

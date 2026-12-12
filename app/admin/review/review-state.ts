@@ -17,7 +17,30 @@ export type AdminReviewPhoto = {
   reviewStatus: string;
   rejectionReason: string | null;
   previewUrl: string | null;
+  framingStatus?: string;
+  manualReviewRequested?: boolean;
 };
+
+export function photoFramingReviewLabel(
+  framingStatus: string | undefined,
+  manualReviewRequested: boolean | undefined,
+): string {
+  if (manualReviewRequested) {
+    return "Manual review requested";
+  }
+  switch (framingStatus) {
+    case "likely_full_body":
+      return "Likely full-body";
+    case "likely_cropped":
+      return "Likely cropped";
+    case "uncertain":
+      return "Uncertain";
+    case "no_person":
+      return "No person detected";
+    default:
+      return "Not assessed";
+  }
+}
 
 export type AdminProfileDetails = {
   userId: string;

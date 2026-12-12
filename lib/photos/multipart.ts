@@ -88,10 +88,10 @@ export async function parsePhotoMultipart(
       limits: {
         fileSize: MAX_SOURCE_BYTES,
         files: 2,
-        fields: 1,
-        parts: 3,
+        fields: 2,
+        parts: 4,
         fieldNameSize: 64,
-        fieldSize: 0,
+        fieldSize: 128,
       },
     });
   } catch {
@@ -102,6 +102,13 @@ export async function parsePhotoMultipart(
   let fileCount = 0;
   let fileBytes = 0;
   let fileMimeType = "";
+  let framingStatus:
+    | "likely_full_body"
+    | "likely_cropped"
+    | "uncertain"
+    | "no_person"
+    | undefined;
+  let manualReviewRequested = false;
   let failure: MultipartRequestError | null = null;
   const chunks: Buffer[] = [];
 
@@ -128,7 +135,28 @@ export async function parsePhotoMultipart(
       chunks.length = 0;
     });
   });
-  parser.on("field", () => {
+  parser.on("field", (fieldName, value) => {
+    if (fieldName === "framing_status") {
+      if (
+        value === "likely_full_body" ||
+        value === "likely_cropped" ||
+        value === "uncertain" ||
+        value === "no_person"
+      ) {
+        framingStatus = value;
+      } else {
+        failure ??= new MultipartRequestError("invalid_file");
+      }
+      return;
+    }
+    if (fieldName === "manual_review_requested") {
+      if (value === "true") {
+        manualReviewRequested = true;
+      } else if (value !== "false") {
+        failure ??= new MultipartRequestError("invalid_file");
+      }
+      return;
+    }
     failure ??= new MultipartRequestError("invalid_file");
   });
   parser.once("filesLimit", () => {
@@ -174,5 +202,7 @@ export async function parsePhotoMultipart(
   return {
     buffer: Buffer.concat(chunks, fileBytes),
     mimeType: fileMimeType,
+    framingStatus,
+    manualReviewRequested,
   };
 }

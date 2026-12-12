@@ -45,6 +45,7 @@ export type ReviewReadinessInput = {
   phoneVerified: boolean;
   activePhotoCount: number;
   primaryPhotoCount: number;
+  primaryPhotoFramingReady?: boolean;
   currentDocuments: readonly ConsentDocument[];
   acceptedDocumentIds: readonly string[];
   role: string | null;
@@ -125,7 +126,8 @@ export function buildReviewReadiness(
       ready:
         input.activePhotoCount >= 1 &&
         input.activePhotoCount <= 5 &&
-        input.primaryPhotoCount === 1,
+        input.primaryPhotoCount === 1 &&
+        (input.primaryPhotoFramingReady !== false),
     },
     {
       key: "consent",

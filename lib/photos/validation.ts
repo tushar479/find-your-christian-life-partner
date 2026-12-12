@@ -32,6 +32,8 @@ export class PhotoProcessingError extends Error {
 export interface PhotoSource {
   buffer: Buffer;
   mimeType?: string;
+  framingStatus?: "likely_full_body" | "likely_cropped" | "uncertain" | "no_person";
+  manualReviewRequested?: boolean;
 }
 
 export interface ValidatedPhotoSource {
