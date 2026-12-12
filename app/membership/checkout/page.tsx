@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { PublicLayout } from "@/app/_components/public-site";
 import { getOnboardingAccess } from "@/lib/onboarding/auth";
+import { loadMatchmakingSettings } from "@/lib/member/matchmaking-settings";
 import CheckoutForm from "./_components/checkout-form";
 import { loadMembershipCheckoutEligibility } from "./eligibility";
 import {
@@ -87,6 +88,24 @@ async function MembershipCheckoutContent() {
     return (
       <CheckoutMessage
         message="We couldn't verify your account. Please try again."
+        title="Membership checkout unavailable"
+      />
+    );
+  }
+
+  const settings = await loadMatchmakingSettings(access.supabase);
+  if (!settings) {
+    return (
+      <CheckoutMessage
+        message="We couldn't verify payment availability. Please try again."
+        title="Membership checkout unavailable"
+      />
+    );
+  }
+  if (!settings.paymentsEnabled) {
+    return (
+      <CheckoutMessage
+        message="Membership payments are temporarily unavailable. Please check back later."
         title="Membership checkout unavailable"
       />
     );

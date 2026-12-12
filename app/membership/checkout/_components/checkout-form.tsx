@@ -18,6 +18,8 @@ function getCheckoutErrorMessage(code: unknown) {
       return "Please sign in before continuing to payment.";
     case "email_unconfirmed":
       return "Confirm your email address before continuing to payment.";
+    case "payments_disabled":
+      return "Membership payments are temporarily unavailable. Please check back later.";
     case "ineligible":
       return "Your account is not currently eligible for membership checkout.";
     case "quote_expired":

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { DashboardState } from "@/lib/member/dashboard";
 
 const stateMessages: Record<
-  Exclude<DashboardState, "active">,
+  Exclude<DashboardState, "active" | "temporary_access">,
   { title: string; description: string; href?: string; link?: string }
 > = {
   incomplete: {
@@ -28,8 +28,8 @@ const stateMessages: Record<
     title: "Membership activation is required",
     description:
       "Your profile is approved, but discovery remains locked until the annual membership is activated.",
-    href: "/membership/checkout",
-    link: "Review membership checkout",
+    href: "/account/membership",
+    link: "View membership",
   },
   expired: {
     title: "Membership renewal is required",
@@ -64,7 +64,7 @@ export default function DiscoveryAccessMessage({
 }: {
   state: DashboardState;
 }) {
-  if (state === "active") {
+  if (state === "active" || state === "temporary_access") {
     return null;
   }
 

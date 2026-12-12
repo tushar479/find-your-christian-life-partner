@@ -9,6 +9,7 @@ import {
   ProfileVisibilityConsentForm,
 } from "@/app/account/settings/settings-forms";
 import { requireMemberPageAccess } from "@/lib/member/page-access";
+import AutomaticContactForm from "./automatic-contact-form";
 
 const ACCOUNT_STATUSES = new Set([
   "pending",
@@ -129,6 +130,26 @@ async function MemberSettingsPageContent() {
     account.account_status === "pending" ||
     account.account_status === "active";
 
+  const automaticResult = canAcceptVisibilityConsent
+    ? await access.supabase.rpc("get_own_automatic_contact_preferences")
+    : null;
+  const automaticRows: unknown = automaticResult?.data;
+  const automaticRow =
+    Array.isArray(automaticRows) && automaticRows.length === 1
+      ? automaticRows[0] as unknown
+      : null;
+  if (
+    canAcceptVisibilityConsent &&
+    (automaticResult?.error || typeof automaticRow !== "object" || automaticRow === null ||
+      !("share_email" in automaticRow) || typeof automaticRow.share_email !== "boolean" ||
+      !("share_phone" in automaticRow) || typeof automaticRow.share_phone !== "boolean" ||
+      !("contact_email" in automaticRow) ||
+      (automaticRow.contact_email !== null && typeof automaticRow.contact_email !== "string"))
+  ) {
+    console.error("Unable to load automatic contact preferences.", { code: automaticResult?.error?.code });
+    return <SettingsUnavailable />;
+  }
+
   return (
     <MemberShell
       description="Manage profile visibility consent, account security, and account deletion requests."
@@ -157,6 +178,17 @@ async function MemberSettingsPageContent() {
               Your profile will not be made visible through this setting.
             </p>
           )}
+          {automaticRow !== null && typeof automaticRow === "object" &&
+            "share_email" in automaticRow && typeof automaticRow.share_email === "boolean" &&
+            "share_phone" in automaticRow && typeof automaticRow.share_phone === "boolean" &&
+            "contact_email" in automaticRow &&
+            (automaticRow.contact_email === null || typeof automaticRow.contact_email === "string") && (
+              <AutomaticContactForm
+                shareEmail={automaticRow.share_email}
+                sharePhone={automaticRow.share_phone}
+                contactEmail={automaticRow.contact_email}
+              />
+            )}
           <div className="mt-5 rounded-lg bg-[#f8f6f1] p-4">
             <h3 className="font-semibold">Communication preferences</h3>
             <p className="mt-1 text-sm leading-6 text-slate-600">

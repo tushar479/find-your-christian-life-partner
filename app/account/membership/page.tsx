@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import MemberShell from "@/app/account/_components/member-shell";
 import { requireMemberPageAccess } from "@/lib/member/page-access";
 import { loadOwnMembershipSummary } from "@/lib/member/dashboard";
+import { loadMatchmakingSettings } from "@/lib/member/matchmaking-settings";
 
 export default function MemberMembershipPage() {
   return (
@@ -46,7 +47,16 @@ async function MemberMembershipPageContent() {
   }
 
   const membership = result.value;
+  const settings = await loadMatchmakingSettings(access.supabase);
+  if (!settings) {
+    return (
+      <MemberShell email={access.email} title="Membership">
+        <p role="alert">Payment availability could not be verified. Please try again.</p>
+      </MemberShell>
+    );
+  }
   const checkoutAvailable =
+    settings.paymentsEnabled &&
     access.accountStatus === "pending" &&
     access.profileStatus === "approved" &&
     membership.status === "not_started";
@@ -58,6 +68,16 @@ async function MemberMembershipPageContent() {
       title="Membership"
     >
       <section className="rounded-2xl border border-[#e7e1d6] bg-white p-5 shadow-sm sm:p-7">
+        {!settings.paymentsEnabled && (
+          <p className="mb-4 rounded-lg bg-[#fbf8f0] p-4 text-sm">
+            Membership payments are temporarily unavailable. Please check back later.
+          </p>
+        )}
+        {membership.matchmakingAccess && membership.status !== "active" && (
+          <p className="mb-4 rounded-lg bg-[#fbf8f0] p-4 text-sm">
+            You have temporary matchmaking access without a paid membership.
+          </p>
+        )}
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#92713a]">
           Membership status
         </p>
@@ -114,7 +134,7 @@ async function MemberMembershipPageContent() {
             Continue to membership checkout
           </Link>
         )}
-        {membership.status === "not_started" && !checkoutAvailable && (
+        {settings.paymentsEnabled && membership.status === "not_started" && !checkoutAvailable && (
           <p className="mt-6 text-sm leading-6 text-slate-600">
             Membership checkout is available after your profile is approved.
           </p>

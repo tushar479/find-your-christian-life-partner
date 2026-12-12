@@ -65,8 +65,9 @@ async function RecommendedMatchesPageContent({
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (state !== "active") {
+  if (state !== "active" && state !== "temporary_access") {
     return (
       <MemberShell email={access.email} title="Recommended Matches">
         <DiscoveryAccessMessage state={state} />

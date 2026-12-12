@@ -56,6 +56,7 @@ async function MemberPreferencesPageContent() {
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
   if (!canEdit) {
     return (

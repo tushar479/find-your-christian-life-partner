@@ -22,9 +22,9 @@ export default function MembershipCancelPage() {
           </p>
           <Link
             className="mt-6 inline-flex min-h-11 items-center rounded-lg bg-[#18314f] px-5 py-2.5 font-semibold text-white hover:bg-[#10253e]"
-            href="/membership/checkout"
+            href="/account/membership"
           >
-            Return to membership checkout
+            View membership
           </Link>
         </section>
       </main>

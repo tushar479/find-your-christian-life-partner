@@ -6,6 +6,8 @@ import { getAdminAccess } from "@/lib/admin/access";
 import AdminHeader from "@/app/admin/_components/admin-header";
 import { getCountryOptions } from "@/lib/onboarding/options";
 import PricingForm from "./_components/pricing-form";
+import PaymentSettings from "./_components/payment-settings";
+import { loadMatchmakingSettings } from "@/lib/member/matchmaking-settings";
 import {
   parsePricingHistoryRows,
   type PricingHistoryEntry,
@@ -242,6 +244,10 @@ async function AdminPricingContent({
   }
 
   const params = await searchParams;
+  const settings = await loadMatchmakingSettings(access.supabase);
+  if (!settings) {
+    return <AdminPricingUnavailable message="Payment settings could not be loaded. Try again." />;
+  }
   const countryOptions = getCountryOptions();
   const regionOptions: PricingRegionOption[] = [
     {
@@ -380,6 +386,11 @@ async function AdminPricingContent({
           history below.
         </p>
       )}
+
+      <PaymentSettings
+        paymentsEnabled={settings.paymentsEnabled}
+        temporaryFreeAccessEnabled={settings.temporaryFreeAccessEnabled}
+      />
 
       <section className="rounded-2xl border border-[#e8e4dc] bg-white p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-end justify-between gap-5">

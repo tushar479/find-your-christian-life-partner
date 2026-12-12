@@ -94,7 +94,7 @@ async function submitProfileAction(
     message: operation === "send_member_interest"
       ? "Your interest has been sent."
       : operation === "accept_member_interest"
-        ? "The interest was accepted."
+        ? "You're connected! Open your conversation to see any shared contact details."
         : operation === "decline_member_interest"
           ? "The interest was declined."
           : operation === "withdraw_member_interest"

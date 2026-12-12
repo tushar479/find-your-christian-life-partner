@@ -86,7 +86,7 @@ export default function SharedContactDisclosure({
       {contacts ? (
         <div className="space-y-2 rounded-lg bg-[#f8f6f1] p-3">
           {contacts.map((contact) => (
-            <p className="break-all text-sm" key={contact.type}>
+            <p className="break-all text-sm" key={`${contact.type}:${contact.value}`}>
               <span className="font-semibold capitalize">{contact.type}: </span>
               <span>{contact.value}</span>
             </p>

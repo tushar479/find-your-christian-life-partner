@@ -51,8 +51,9 @@ async function MessagesContent() {
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (dashboardState !== "active") {
+  if (dashboardState !== "active" && dashboardState !== "temporary_access") {
     return (
       <MemberShell
         description="Private messages are available to active, approved, paid members."

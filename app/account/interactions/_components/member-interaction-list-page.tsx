@@ -166,8 +166,9 @@ export default async function MemberInteractionListPage({
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (dashboardState !== "active") {
+  if (dashboardState !== "active" && dashboardState !== "temporary_access") {
     return (
       <MemberShell description={details.description} email={access.email} title={details.title}>
         <DiscoveryAccessMessage state={dashboardState} />

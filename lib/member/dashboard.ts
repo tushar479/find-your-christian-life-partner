@@ -61,6 +61,7 @@ export type MembershipSummary = {
   daysRemaining: number | null;
   termMonths: 12;
   renewalStatus: "manual";
+  matchmakingAccess: boolean;
 };
 
 export type DashboardState =
@@ -69,6 +70,7 @@ export type DashboardState =
   | "changes_required"
   | "membership_payment_required"
   | "active"
+  | "temporary_access"
   | "expired"
   | "scheduled"
   | "membership_inactive"
@@ -165,6 +167,7 @@ export function getDashboardState(
   accountStatus: string,
   profileStatus: string | null,
   membershipStatus: MembershipSummary["status"],
+  matchmakingAccess = false,
 ): DashboardState {
   if (accountStatus === "suspended") {
     return "suspended";
@@ -189,6 +192,13 @@ export function getDashboardState(
   if (profileStatus !== "approved") {
     return "restricted";
   }
+  if (
+    matchmakingAccess &&
+    (accountStatus === "pending" || accountStatus === "active") &&
+    membershipStatus !== "active"
+  ) {
+    return "temporary_access";
+  }
   if (accountStatus === "pending") {
     return "membership_payment_required";
   }
@@ -211,13 +221,15 @@ export function canEditPartnerPreferences(
   accountStatus: string,
   profileStatus: string | null,
   membershipStatus: MembershipSummary["status"],
+  matchmakingAccess = false,
 ) {
   return (
     (accountStatus === "pending" &&
       (profileStatus === "draft" || profileStatus === "changes_required")) ||
-    (accountStatus === "active" &&
+    ((accountStatus === "active" || accountStatus === "pending") &&
       profileStatus === "approved" &&
-      membershipStatus === "active")
+      (matchmakingAccess ||
+        (accountStatus === "active" && membershipStatus === "active")))
   );
 }
 
@@ -232,6 +244,14 @@ export async function loadOwnMembershipSummary(
   if (error) {
     console.error("Unable to load member membership summary.", {
       code: error.code,
+    });
+    return { ok: false };
+  }
+
+  const accessResult = await supabase.rpc("current_user_has_matchmaking_access");
+  if (accessResult.error || typeof accessResult.data !== "boolean") {
+    console.error("Unable to load matchmaking eligibility.", {
+      code: accessResult.error?.code,
     });
     return { ok: false };
   }
@@ -270,6 +290,7 @@ export async function loadOwnMembershipSummary(
       daysRemaining,
       termMonths: 12,
       renewalStatus: "manual",
+      matchmakingAccess: accessResult.data,
     },
   };
 }

@@ -113,6 +113,7 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
     access.accountStatus,
     access.profileStatus,
     membership.status,
+    membership.matchmakingAccess,
   );
   const params = await searchParams;
   const emailConfirmed = params.emailConfirmed === "1";
@@ -156,13 +157,20 @@ async function AccountPageContent({ searchParams }: AccountPageProps) {
       title: "Membership payment is required",
       description:
         "Your profile is approved. Complete the annual membership checkout to activate discovery access.",
-      href: "/membership/checkout",
-      link: "Review membership checkout",
+      href: "/account/membership",
+      link: "View membership",
     },
     active: {
       title: "Your membership is active",
       description:
         "Your approved profile is eligible for member discovery while your paid membership remains active.",
+      href: "/account/discover",
+      link: "Search profiles",
+    },
+    temporary_access: {
+      title: "Temporary matchmaking access",
+      description:
+        "You can temporarily use matchmaking features without an active paid membership.",
       href: "/account/discover",
       link: "Search profiles",
     },

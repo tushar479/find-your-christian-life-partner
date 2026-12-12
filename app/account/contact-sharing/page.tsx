@@ -57,8 +57,9 @@ async function MemberContactSharingPageContent() {
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (dashboardState !== "active") {
+  if (dashboardState !== "active" && dashboardState !== "temporary_access") {
     return (
       <MemberShell email={access.email} title="Contact Sharing">
         <DiscoveryAccessMessage state={dashboardState} />
@@ -90,14 +91,14 @@ async function MemberContactSharingPageContent() {
 
   return (
     <MemberShell
-      description="Contact details stay private unless sharing is requested and each member separately chooses which of their own fields to share."
+      description="Manage separate contact-sharing requests and your automatic sharing choices."
       email={access.email}
       title="Contact Sharing"
     >
       <p className="mb-6 rounded-xl border border-[#d6e3ec] bg-white p-4 text-sm leading-6 text-slate-700">
-        Contact information is shared only when both members explicitly authorize
-        disclosure. Accepting an interest or a contact-sharing request does not
-        automatically reveal any contact details.
+        Your selected automatic contact fields are shared with eligible accepted
+        connections. Manage those choices in account settings. The separate
+        requests and permissions below continue to apply independently.
       </p>
 
       <section className="space-y-4">

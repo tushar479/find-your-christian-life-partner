@@ -69,8 +69,9 @@ async function MemberConversationPageContent({
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (dashboardState !== "active") {
+  if (dashboardState !== "active" && dashboardState !== "temporary_access") {
     return (
       <MemberShell email={access.email} title="Messages">
         <DiscoveryAccessMessage state={dashboardState} />
@@ -98,7 +99,21 @@ async function MemberConversationPageContent({
     conversationId,
     { limit: 50 },
   );
-  if (!messagesResult.ok) {
+  const sharedContactsResult = await access.supabase.rpc("get_member_shared_contacts", {
+    p_conversation_id: conversationId,
+  });
+  const sharedContacts: unknown = sharedContactsResult.data;
+  if (
+    !messagesResult.ok || sharedContactsResult.error || !Array.isArray(sharedContacts) ||
+    !sharedContacts.every((row: unknown) =>
+      typeof row === "object" && row !== null &&
+      "contact_type" in row && (row.contact_type === "email" || row.contact_type === "phone") &&
+      "contact_value" in row && typeof row.contact_value === "string" &&
+      row.contact_value.length > 0 && row.contact_value.length <= 320)
+  ) {
+    if (sharedContactsResult.error) {
+      console.error("Shared contacts could not be loaded.", { code: sharedContactsResult.error.code });
+    }
     return (
       <MemberShell email={access.email} title="Conversation">
         <DataError />
@@ -135,6 +150,20 @@ async function MemberConversationPageContent({
           </Link>
         </div>
       </div>
+      <section className="mb-4 rounded-2xl border border-[#e7e1d6] bg-white p-4 shadow-sm">
+        <h2 className="font-semibold">You&apos;re connected!</h2>
+        {sharedContacts.length === 0 ? (
+          <p className="mt-2 text-sm">You can message each other. Contact details have not been shared.</p>
+        ) : (
+          <ul className="mt-2 space-y-1">
+            {sharedContacts.map((contact: { contact_type: string; contact_value: string }) => (
+              <li className="break-all text-sm" key={`${contact.contact_type}:${contact.contact_value}`}>
+                <span className="font-semibold capitalize">{contact.contact_type}: </span>{contact.contact_value}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <MessageThread
         conversationId={conversation.conversationId}
         currentUserId={access.userId}

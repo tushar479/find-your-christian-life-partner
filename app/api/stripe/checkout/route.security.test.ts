@@ -29,6 +29,9 @@ const state = {
   profileError: null as { code: string; message: string } | null,
   quote: {} as Record<string, unknown> | null,
   quoteError: false,
+  paymentsEnabled: true,
+  freeAccessEnabled: false,
+  settingsError: false,
   quoteCalls: 0,
   quoteArguments: [] as Array<Record<string, unknown> | undefined>,
   payments: [] as TestPayment[],
@@ -65,6 +68,11 @@ function resetState() {
     userId,
     supabase: {
       rpc: async (name: string, args?: Record<string, unknown>) => {
+        if (name === "get_matchmaking_settings") {
+          return state.settingsError
+            ? { data: null, error: { code: "42883" } }
+            : { data: [{ payments_enabled: state.paymentsEnabled, temporary_free_access_enabled: state.freeAccessEnabled }], error: null };
+        }
         assert.equal(name, "get_own_membership_price_quote");
         state.quoteCalls += 1;
         state.quoteArguments.push(args);
@@ -85,6 +93,9 @@ function resetState() {
   state.profileError = null;
   state.quote = freshQuote();
   state.quoteError = false;
+  state.paymentsEnabled = true;
+  state.freeAccessEnabled = false;
+  state.settingsError = false;
   state.quoteCalls = 0;
   state.quoteArguments = [];
   state.payments = [];
@@ -185,6 +196,7 @@ const adminClient = {
 };
 
 class StripeMock {
+  static errors = { StripeError: class StripeError extends Error {} };
   checkout = {
     sessions: {
       create: async (
@@ -280,6 +292,31 @@ test("checkout rejects cross-origin, unauthenticated, and unconfirmed requests",
   const unconfirmed = await POST(request());
   assert.equal(unconfirmed.status, 403);
   assert.equal(state.quoteCalls, 0);
+});
+
+test("payment control blocks checkout independently of free access and fails closed on lookup failure", async () => {
+  const { POST } = await routePromise;
+  for (const freeAccessEnabled of [false, true]) {
+    resetState();
+    state.paymentsEnabled = false;
+    state.freeAccessEnabled = freeAccessEnabled;
+    const disabled = await POST(request());
+    assert.equal(disabled.status, 503);
+    assert.equal((await responseJson(disabled)).code, "payments_disabled");
+    assert.equal(state.stripeCreateCalls.length, 0);
+    assert.equal(state.paymentInsertCalls, 0);
+
+    resetState();
+    state.freeAccessEnabled = freeAccessEnabled;
+    const enabled = await POST(request());
+    assert.equal(enabled.status, 201);
+    assert.equal(state.stripeCreateCalls.length, 1);
+  }
+  resetState();
+  state.settingsError = true;
+  const unavailable = await POST(request());
+  assert.equal(unavailable.status, 503);
+  assert.equal(state.stripeCreateCalls.length, 0);
 });
 
 test("checkout requires a pending member with an approved profile", async () => {

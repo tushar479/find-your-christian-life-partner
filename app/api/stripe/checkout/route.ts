@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { getOnboardingAccess } from "@/lib/onboarding/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadMatchmakingSettings } from "@/lib/member/matchmaking-settings";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -232,6 +233,20 @@ export async function POST(request: Request) {
   }
   if (access.status !== "authenticated") {
     return jsonResponse({ ok: false, code: "unavailable" }, 503);
+  }
+
+  let settings: Awaited<ReturnType<typeof loadMatchmakingSettings>>;
+  try {
+    settings = await loadMatchmakingSettings(access.supabase);
+  } catch {
+    console.error("Stripe checkout settings lookup failed.");
+    return jsonResponse({ ok: false, code: "unavailable" }, 503);
+  }
+  if (!settings) {
+    return jsonResponse({ ok: false, code: "unavailable" }, 503);
+  }
+  if (!settings.paymentsEnabled) {
+    return jsonResponse({ ok: false, code: "payments_disabled" }, 503);
   }
 
   let quoteId: string | null;

@@ -78,8 +78,9 @@ async function DiscoverProfilesPageContent({
     access.accountStatus,
     access.profileStatus,
     membershipResult.value.status,
+    membershipResult.value.matchmakingAccess,
   );
-  if (dashboardState !== "active") {
+  if (dashboardState !== "active" && dashboardState !== "temporary_access") {
     return (
       <MemberShell email={access.email} title="Search Profiles">
         <DiscoveryAccessMessage state={dashboardState} />
